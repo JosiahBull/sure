@@ -21,14 +21,14 @@
   "//@types/node": "For `tests/` only (tsconfig.tests.json), never for `src/` — the app has no Node globals and must not typecheck as though it did. Same range as packages/api-tests for the same reason: it tracks the Node major this repo runs (`engines.node` >=24, every workflow pins node-version 24), not npm `latest`. Raise it together with the Node pin.",
   "devDependencies": {
     "@playwright/test": "^1.65.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tsconfig/svelte": "^5.0.9",
     "@types/d3-sankey": "^0.12.5",
-    "@types/node": "^24.19.2",
-    "svelte": "^5.59.1",
+    "@types/node": "^24.19.4",
+    "svelte": "^5.59.2",
     "svelte-check": "^4.7.8",
     "typescript": "^5.9.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0"
   }
 }
