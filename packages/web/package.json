@@ -10,7 +10,7 @@
     "preview": "vite preview --port 4173 --strictPort",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "playwright test",
-    "test:expr": "node scripts/expr-roundtrip.mjs"
+    "test:expr": "node --no-warnings scripts/expr-roundtrip.mjs"
   },
   "dependencies": {
     "@sure/client": "workspace:*",

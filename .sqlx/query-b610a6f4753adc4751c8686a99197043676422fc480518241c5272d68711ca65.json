@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", account_id, posted_at, amount_minor, currency_code, description,\n                  merchant, notes, category_id, pending_category_id, exclude_from_cashflow AS \"exclude_from_cashflow!: bool\",\n                  linked_transaction_id, counterparty_account_id, provider, external_id,\n                  categorized_by_rule_id,\n                  merchant_id, ownership, person_id, created_at, updated_at\n             FROM transactions ORDER BY id",
+  "query": "INSERT INTO transactions\n              (account_id, posted_at, amount_minor, currency_code, description, category_id)\n           VALUES (?1,?2,?3,?4,?5,?6)\n           RETURNING id AS \"id!\", account_id, posted_at, amount_minor, currency_code, description,\n                     merchant, merchant_id, notes, category_id, exclude_from_cashflow AS \"exclude_from_cashflow!: bool\",\n                     linked_transaction_id, counterparty_account_id,\n                     provider, external_id, external_data, categorized_by_rule_id,\n                     ownership, person_id, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "notes",
+        "name": "merchant_id",
         "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "merchant_id"
+          }
+        }
+      },
+      {
+        "name": "notes",
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,23 +104,12 @@
       },
       {
         "name": "category_id",
-        "ordinal": 8,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "category_id"
-          }
-        }
-      },
-      {
-        "name": "pending_category_id",
         "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "pending_category_id"
+            "name": "category_id"
           }
         }
       },
@@ -169,24 +169,24 @@
         }
       },
       {
-        "name": "categorized_by_rule_id",
+        "name": "external_data",
         "ordinal": 15,
-        "type_info": "Integer",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "categorized_by_rule_id"
+            "name": "external_data"
           }
         }
       },
       {
-        "name": "merchant_id",
+        "name": "categorized_by_rule_id",
         "ordinal": 16,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "merchant_id"
+            "name": "categorized_by_rule_id"
           }
         }
       },
@@ -236,10 +236,10 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 6
     },
     "nullable": [
-      false,
+      null,
       false,
       false,
       false,
@@ -262,5 +262,5 @@
       false
     ]
   },
-  "hash": "fe9da238ac8038be3952d9e1fa686a1b49bdbc7c5557361462384b726db469da"
+  "hash": "b610a6f4753adc4751c8686a99197043676422fc480518241c5272d68711ca65"
 }

@@ -125,6 +125,9 @@ pub struct Transaction {
     pub counterparty_account_id: Option<i64>,
     pub provider: Option<String>,
     pub external_id: Option<String>,
+    /// What the source said about this transaction, for rules to match on. Set by an import,
+    /// never by a person.
+    pub external_data: Option<crate::ExternalData>,
     /// Which rule (if any) last set this transaction's category.
     pub categorized_by_rule_id: Option<i64>,
     /// Attribution *override*: who this one transaction belongs to, when that isn't simply

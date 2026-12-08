@@ -1,28 +1,12 @@
 // Unit check for the rule builder's emit/parse (`src/lib/rules/expr.ts`): asserts
 // tree -> Zen -> tree round-trips and the exact seed expressions. Run: `pnpm test:expr`.
-// esbuild transpiles the TS on the fly; it's a transitive dep (via vite) so it isn't
-// symlinked at a resolvable node_modules root — locate it in the pnpm store instead.
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
-import { mkdtempSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+// Node loads the TypeScript module itself, by type stripping, so `expr.ts` must stay within
+// what stripping accepts (no parameter properties or enums). This used to bundle it with
+// esbuild out of the pnpm store, which stopped working once Vite no longer pulled esbuild in.
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
-const require = createRequire(import.meta.url);
-const pnpmDir = path.resolve(process.cwd(), "../../node_modules/.pnpm");
-const esbuildPkg = readdirSync(pnpmDir).find((d) => d.startsWith("esbuild@"));
-if (!esbuildPkg) throw new Error("esbuild not found in pnpm store — run `pnpm install`");
-const { build } = require(path.join(pnpmDir, esbuildPkg, "node_modules/esbuild/lib/main.js"));
-
-const out = path.join(mkdtempSync(path.join(tmpdir(), "expr-")), "expr.mjs");
-await build({
-  entryPoints: [path.resolve("src/lib/rules/expr.ts")],
-  bundle: true,
-  format: "esm",
-  outfile: out,
-  logLevel: "warning",
-});
-const E = await import(pathToFileURL(out).href);
+const E = await import(pathToFileURL(path.resolve("src/lib/rules/expr.ts")).href);
 
 let fails = 0;
 const eq = (a, b, msg) => {
@@ -91,6 +75,15 @@ roundtrip(() => G("or", [C("amount", "between", ["0", "50"]), C("currency", "non
 roundtrip(() => G("and", [C("description", "not_contains", ["fee"]), C("category", "not_set", [])]), "not_contains + not_set");
 roundtrip(() => G("and", [C("description", "contains", ["a", "b", "c"])]), "multi contains collapses");
 roundtrip(() => G("and", [C("month", "none_of", ["1", "2"]), C("year", "gte", ["2024"])]), "month none_of + year");
+
+// The built-in source-category rules (migration 0058) open in the builder, unchanged.
+const builtIn = "category_id == null and lower(external_data.category) in ['bakeries', 'cafes and restaurants']";
+const pb = E.parse(builtIn);
+eq(E.emit(pb), builtIn, "built-in source rule parses & re-emits identically");
+eq(E.humanize(pb, refs), "Category is not set and Source category is any of bakeries, cafes and restaurants", "built-in source rule humanizes");
+roundtrip(() => G("or", [C("source_type", "equals", ["EFTPOS"]), C("source_merchant", "contains", ["hair", "barber"])]), "source fields");
+eq(E.emit(G("and", [C("source_group", "empty", [])])), "external_data.group == ''", "source field empty");
+eq(E.parse("abs_amount in [1..2]") !== null, true, "a range is still not a member path");
 
 // Unparseable expressions fall back to null.
 eq(E.parse("some_unknown_fn(x) > 3"), null, "unknown → null");

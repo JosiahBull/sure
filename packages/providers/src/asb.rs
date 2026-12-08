@@ -65,8 +65,8 @@ use chrono::{NaiveDate, Utc};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use sure_app::ports::{ProviderCategory, ProviderTransaction};
-use sure_core::CategoryKind;
+use sure_app::ports::ProviderTransaction;
+use sure_core::ExternalData;
 
 /// Ceilings on what an upload may turn into. The HTTP body limit bounds what arrives;
 /// these bound what it becomes, which is the part a zip bomb attacks. Seven years of a busy
@@ -223,34 +223,26 @@ impl AsbTranType {
         }
     }
 
-    /// The category hint carried into the import, where the type is unambiguous about what
-    /// kind of movement it is.
+    /// The category label carried into the import as `external_data.category`, where the type
+    /// is unambiguous about what kind of movement it is. A built-in rule turns each label into
+    /// a category; the label itself decides nothing.
     ///
     /// `amount_minor` is needed for exactly one type: `INT` is interest *earned* on a savings
-    /// account and interest *charged* on a borrowing one, and only the sign says which. The two
-    /// get distinct category **names** rather than one name with two kinds, because
-    /// `sure_dal::providers`' find-or-create keys on `(name, group)` and would otherwise hand
-    /// the second one whichever kind the first created.
-    fn category(self, amount_minor: i64) -> Option<ProviderCategory> {
+    /// account and interest *charged* on a borrowing one, and only the sign says which, so the
+    /// two get distinct labels: one is income and the other a cost.
+    fn category(self, amount_minor: i64) -> Option<&'static str> {
         use AsbTranType::*;
-        let hint = |name: &str, kind: CategoryKind| {
-            Some(ProviderCategory {
-                name: name.to_string(),
-                group: None,
-                kind: Some(kind),
-            })
-        };
         match self {
             // Money between the customer's own accounts is a real movement but neither
             // spending nor income, so it must land in neither report.
-            TransferIn | TransferOut => hint("Transfer", CategoryKind::Transfer),
+            TransferIn | TransferOut => Some("Transfer"),
             // Paying down principal is the same kind of movement: one of the customer's
             // balances falls and the loan's own sub-account rises by the same amount, so it is
             // not spending. Only the interest beside it is a cost.
-            LoanPrincipal => hint("Loan principal", CategoryKind::Transfer),
-            Interest if amount_minor < 0 => hint("Interest charged", CategoryKind::Expense),
-            Interest => hint("Interest earned", CategoryKind::Income),
-            LoanInterest => hint("Loan interest", CategoryKind::Expense),
+            LoanPrincipal => Some("Loan principal"),
+            Interest if amount_minor < 0 => Some("Interest charged"),
+            Interest => Some("Interest earned"),
+            LoanInterest => Some("Loan interest"),
             // `BILLPAY` reaches third parties, so it is ordinary spending as often as it
             // is a transfer. `BANK FEE` looks like it should be safe and is not: ASB writes it
             // for a $2.00 `ACTIVITY FEE` and for a $50,000 `Advance to Solicitor` — a mortgage
@@ -952,7 +944,7 @@ impl AsbExport {
             currency_code: None,
             description: "Opening balance".to_string(),
             merchant: None,
-            category: None,
+            external_data: None,
         })
     }
 }
@@ -1398,7 +1390,13 @@ fn parse_csv(source: &str, bytes: &[u8]) -> anyhow::Result<AsbExport> {
             currency_code: None,
             description: describe(kind, payee, memo),
             merchant: kind.and_then(|k| k.merchant(payee, memo)),
-            category: kind.and_then(|k| k.category(amount_minor)),
+            external_data: Some(ExternalData {
+                kind: kind.map(|k| k.as_str().to_string()),
+                category: kind
+                    .and_then(|k| k.category(amount_minor))
+                    .map(str::to_string),
+                ..ExternalData::from_source("asb")
+            }),
         });
     }
 
@@ -1660,6 +1658,11 @@ fn parse_minor(text: &str, at: &str) -> anyhow::Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The category label a row carries for the built-in rules.
+    fn label(t: &ProviderTransaction) -> Option<&str> {
+        t.external_data.as_ref().and_then(|d| d.category.as_deref())
+    }
 
     const PREAMBLE: &str = "Created date / time : 03 August 2026 / 16:27:53\r\n\
          Bank 12; Branch 3136; Account 0000123-50 (Streamline)\r\n\
@@ -1988,15 +1991,20 @@ mod tests {
         let out = one(
             r#"2020/01/01,2020010101,TFR OUT,,"MB TRANSFER","TO 12-3136- 0000123-51 init",-15694.18"#,
         );
-        let category = out.category.expect("a transfer category");
-        assert_eq!(category.kind, Some(CategoryKind::Transfer));
-        assert_eq!(category.name, "Transfer");
+        assert_eq!(label(&out), Some("Transfer"));
+        assert_eq!(
+            out.external_data.as_ref().and_then(|d| d.kind.as_deref()),
+            Some("TFR OUT")
+        );
         assert_eq!(out.description, "MB TRANSFER TO 12-3136-0000123-51 init");
 
         // A bill payment reaches a third party, so it is spending as often as a transfer.
-        assert!(one(r#"2020/03/02,2020030201,BILLPAY,,"PMT TO FC02-1234-0000001-00","BILL PAYMENT TO examplename  reference",-45.00"#)
-            .category
-            .is_none());
+        assert_eq!(
+            label(&one(
+                r#"2020/03/02,2020030201,BILLPAY,,"PMT TO FC02-1234-0000001-00","BILL PAYMENT TO examplename  reference",-45.00"#
+            )),
+            None
+        );
     }
 
     // ---------------------------------------------------------------- rows and amounts
@@ -2075,7 +2083,7 @@ mod tests {
         assert_eq!(row.external_id, "asb:12-3136-0000123-50:opening");
         assert_eq!(row.description, "Opening balance");
         assert!(
-            row.category.is_none(),
+            row.external_data.is_none(),
             "an opening balance is not spend or income"
         );
     }
@@ -2413,7 +2421,7 @@ mod tests {
             currency_code: None,
             description: "X".to_string(),
             merchant: None,
-            category: None,
+            external_data: None,
         };
         let part = |id, at| AsbExport {
             account: "12-3136-0000123-50".to_string(),
@@ -2486,13 +2494,8 @@ mod tests {
             one(r#"2020/01/01,2020010101,INT,,"ASB BANK - INTEREST","CR.INT TO 01/01/2020",1.23"#);
         let charged = one(r#"2020/01/01,2020010101,INT,,"ASB BANK - INTEREST","",-45.67"#);
 
-        let earned = earned.category.expect("a hint");
-        assert_eq!(earned.name, "Interest earned");
-        assert_eq!(earned.kind, Some(CategoryKind::Income));
-
-        let charged = charged.category.expect("a hint");
-        assert_eq!(charged.name, "Interest charged");
-        assert_eq!(charged.kind, Some(CategoryKind::Expense));
+        assert_eq!(label(&earned), Some("Interest earned"));
+        assert_eq!(label(&charged), Some("Interest charged"));
     }
 
     /// Interest is a cost; the principal beside it is the customer's own money moving to the
@@ -2507,17 +2510,8 @@ mod tests {
             r#"2023/06/01,2023060101,LOAN PRIN,,"LOAN - PRINCIPAL","12-3136-0000123-92 006 PRINCIPAL",-311.11"#,
         );
 
-        let interest = interest.category.expect("a hint");
-        assert_eq!(interest.name, "Loan interest");
-        assert_eq!(interest.kind, Some(CategoryKind::Expense));
-
-        let principal = principal.category.expect("a hint");
-        assert_eq!(principal.name, "Loan principal");
-        assert_eq!(
-            principal.kind,
-            Some(CategoryKind::Transfer),
-            "principal is not spending"
-        );
+        assert_eq!(label(&interest), Some("Loan interest"));
+        assert_eq!(label(&principal), Some("Loan principal"));
     }
 
     /// `BANK FEE` is recognised but deliberately left unclassified, because ASB uses the one
@@ -2531,7 +2525,7 @@ mod tests {
             r#"2025/09/04,2025090401,BANK FEE,,"","Advance to Solicitor",-50000.00"#,
         ] {
             let out = one(row);
-            assert!(out.category.is_none(), "{row}");
+            assert_eq!(label(&out), None, "{row}");
             // Still imported, still described, and no longer reported as an unknown type.
             assert!(!out.description.is_empty(), "{row}");
         }
@@ -2593,7 +2587,7 @@ mod tests {
         assert_eq!(
             out.transactions
                 .iter()
-                .filter(|t| t.category.is_some())
+                .filter(|t| label(t).is_some())
                 .count(),
             3
         );
@@ -2635,7 +2629,7 @@ mod tests {
         assert_eq!(row.amount_minor, 1_23);
         assert_eq!(row.description, "CHEQUE DEPOSIT 001");
         assert_eq!(row.merchant, None, "an unknown type names no merchant");
-        assert!(row.category.is_none(), "and carries no category hint");
+        assert_eq!(label(row), None, "and carries no category hint");
         assert!(
             out.warnings.iter().any(|w| w.contains("'CHQ'")),
             "{:?}",

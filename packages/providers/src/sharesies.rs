@@ -13,8 +13,8 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::Deserialize;
 
-use sure_app::ports::{ProviderCategory, ProviderTransaction};
-use sure_core::{CategoryKind, LotKind};
+use sure_app::ports::ProviderTransaction;
+use sure_core::{ExternalData, LotKind};
 
 /// A resolved instrument from `lookup.json` (fund_id -> ticker/name/exchange/currency).
 #[derive(Debug, Clone)]
@@ -64,10 +64,11 @@ pub struct ParsedDividend {
 }
 
 /// The fully-parsed export, ready for `sure_dal::brokerage::import_export`. Each wallet
-/// transaction carries a `ProviderCategory` whose `kind` steers reporting: internal money
-/// movement (funding a trade, a wallet ↔ bank transfer, an FX conversion) gets a
-/// `transfer`-kind category so it's excluded from spend/income reports; dividends/
-/// distributions get `income`; a `None` category is left for manual review.
+/// transaction carries `external_data` labelling it for the built-in rules: internal money
+/// movement (funding a trade, a wallet ↔ bank transfer, an FX conversion) is "Transfer", so
+/// it lands in a transfer category and out of spend/income reports; dividends and
+/// distributions are labelled under "Investment income"; an unlabelled row is left for
+/// manual review.
 #[derive(Debug, Default)]
 pub struct SharesiesExport {
     pub wallet_transactions: Vec<ProviderTransaction>,
@@ -241,7 +242,7 @@ pub fn parse_wallet_transactions(bytes: &[u8]) -> anyhow::Result<Vec<ProviderTra
                 currency_code: Some(source_currency.to_uppercase()),
                 description: description.clone(),
                 merchant: None,
-                category: Some(transfer_category()),
+                external_data: Some(external_data(detail_kind, Some(TRANSFER))),
             });
         }
 
@@ -255,7 +256,10 @@ pub fn parse_wallet_transactions(bytes: &[u8]) -> anyhow::Result<Vec<ProviderTra
             currency_code: Some(r.currency.to_uppercase()),
             description,
             merchant: None,
-            category: wallet_category(&reason, detail_kind),
+            external_data: Some(external_data(
+                detail_kind,
+                wallet_category(&reason, detail_kind),
+            )),
         });
     }
     Ok(out)
@@ -272,22 +276,25 @@ fn is_cancelled_order(reason: &str, description: &str) -> bool {
             && description.to_lowercase().contains("cancel"))
 }
 
-fn transfer_category() -> ProviderCategory {
-    ProviderCategory {
-        // "Transfer", matching what `asb.rs` emits. Category lookup keys on the literal name
-        // (`name = ?1 COLLATE NOCASE AND parent_id IS ?2`), so two adapters spelling one concept
-        // differently created two transfer roots in a real database — 1,861 rows under one and 349
-        // under the other, which then had to be merged by hand.
-        name: "Transfer".to_string(),
-        group: None,
-        kind: Some(CategoryKind::Transfer),
-    }
+/// "Transfer", matching what `asb.rs` emits. The built-in rules key on the literal label, so
+/// two adapters spelling one concept differently would need two rules — and once did create
+/// two transfer roots in a real database (1,861 rows under one and 349 under the other).
+const TRANSFER: Label = ("Transfer", None);
+
+/// A category label and the group it sits in, as `external_data` carries them.
+type Label = (&'static str, Option<&'static str>);
+
+fn income(name: &'static str) -> Label {
+    (name, Some("Investment income"))
 }
-fn income_category(name: &str) -> ProviderCategory {
-    ProviderCategory {
-        name: name.to_string(),
-        group: Some("Investment income".to_string()),
-        kind: Some(CategoryKind::Income),
+
+/// What a wallet row says about itself: Sharesies' `detail.type` and the label, if any.
+fn external_data(detail_kind: &str, label: Option<Label>) -> ExternalData {
+    ExternalData {
+        kind: (!detail_kind.is_empty()).then(|| detail_kind.to_string()),
+        category: label.map(|(name, _)| name.to_string()),
+        group: label.and_then(|(_, group)| group).map(str::to_string),
+        ..ExternalData::from_source("sharesies")
     }
 }
 
@@ -296,29 +303,25 @@ fn income_category(name: &str) -> ProviderCategory {
 /// `transfer`-kind category, so it's excluded from spend/income reports and is eligible
 /// to be auto-linked to the matching bank transaction. Dividends/distributions → income.
 /// An unrecognised reason is left `None` (uncategorized) for manual review.
-fn wallet_category(reason: &str, detail_kind: &str) -> Option<ProviderCategory> {
+fn wallet_category(reason: &str, detail_kind: &str) -> Option<Label> {
     match detail_kind {
-        "withdrawal" | "buy" | "sell" | "fx_order" => return Some(transfer_category()),
+        "withdrawal" | "buy" | "sell" | "fx_order" => return Some(TRANSFER),
         _ => {}
     }
     if reason.contains("customer deposit") {
-        return Some(transfer_category());
+        return Some(TRANSFER);
     }
     if reason.contains("dividend") {
-        return Some(income_category("Dividends"));
+        return Some(income("Dividends"));
     }
     if reason.contains("corporate action cash distribution") {
-        return Some(income_category("Distributions"));
+        return Some(income("Distributions"));
     }
     if reason.contains("corporate credit") {
-        return Some(income_category("Other investment income"));
+        return Some(income("Other investment income"));
     }
     if reason.contains("subscription") {
-        return Some(ProviderCategory {
-            name: "Subscriptions".to_string(),
-            group: None,
-            kind: Some(CategoryKind::Expense),
-        });
+        return Some(("Subscriptions", None));
     }
     None
 }
@@ -768,13 +771,14 @@ mod tests {
         assert_eq!(txns.len(), 2);
         // A withdrawal is internal money movement → transfer-kind (excluded from reports,
         // eligible for auto-linking to the bank side).
-        let w = txns[0].category.as_ref().unwrap();
-        assert_eq!(w.name, "Transfer");
-        assert_eq!(w.kind, Some(CategoryKind::Transfer));
+        let w = txns[0].external_data.as_ref().unwrap();
+        assert_eq!(w.category.as_deref(), Some("Transfer"));
+        assert_eq!(w.kind.as_deref(), Some("withdrawal"));
         // A dividend payout is real investment income.
-        let d = txns[1].category.as_ref().unwrap();
-        assert_eq!(d.name, "Dividends");
-        assert_eq!(d.kind, Some(CategoryKind::Income));
+        let d = txns[1].external_data.as_ref().unwrap();
+        assert_eq!(d.category.as_deref(), Some("Dividends"));
+        assert_eq!(d.group.as_deref(), Some("Investment income"));
+        assert_eq!(d.kind, None);
         assert_eq!(txns[1].amount_minor, 2196);
     }
 
@@ -817,14 +821,10 @@ mod tests {
         assert_eq!(txns[1].amount_minor, 4_182_735);
         assert_eq!(txns[1].currency_code.as_deref(), Some("NZD"));
         // Both legs are internal transfers, excluded from spend/income reports.
-        assert_eq!(
-            txns[0].category.as_ref().unwrap().kind,
-            Some(CategoryKind::Transfer)
-        );
-        assert_eq!(
-            txns[1].category.as_ref().unwrap().kind,
-            Some(CategoryKind::Transfer)
-        );
+        for leg in &txns {
+            let data = leg.external_data.as_ref().unwrap();
+            assert_eq!(data.category.as_deref(), Some("Transfer"));
+        }
     }
 
     #[test]

@@ -786,12 +786,15 @@ async fn a_page_of_transactions_keeps_its_enrichment_across_the_wire() {
 
     let enriched = &transactions[0];
     assert_eq!(enriched.merchant.as_deref(), Some("Countdown"));
-    let category = enriched
-        .category
+    let data = enriched
+        .external_data
         .as_ref()
-        .expect("the enriched row carries a category");
-    assert_eq!(category.name, "Supermarkets and grocery stores");
-    assert_eq!(category.group.as_deref(), Some("Food"));
+        .expect("the row carries external data");
+    assert_eq!(
+        data.category.as_deref(),
+        Some("Supermarkets and grocery stores")
+    );
+    assert_eq!(data.group.as_deref(), Some("Food"));
     // The full timestamp reaches the ledger, not just the day, and `currency_code` stays absent
     // so the import defers to the local account's own currency.
     assert_eq!(enriched.posted_at, "2026-01-05T09:30:00+00:00");
@@ -800,7 +803,8 @@ async fn a_page_of_transactions_keeps_its_enrichment_across_the_wire() {
     // And flatten swallowing the fields would show up here too: an unenriched row must stay
     // unenriched rather than pick up an empty merchant.
     assert_eq!(transactions[1].merchant, None);
-    assert!(transactions[1].category.is_none());
+    let bare = transactions[1].external_data.as_ref().expect("still typed");
+    assert_eq!(bare.category, None);
 
     fixture.stop().await;
 }

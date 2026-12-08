@@ -438,9 +438,7 @@ impl SyncService {
                 currency_code: t.currency_code,
                 description: t.description,
                 merchant: t.merchant,
-                category_name: None,
-                category_group: None,
-                category_kind: None,
+                external_data: None,
                 exclude_from_cashflow: false,
             })
             .collect();
@@ -664,9 +662,7 @@ impl SyncService {
                 currency_code: t.currency_code,
                 description: t.description,
                 merchant: t.merchant,
-                category_name: t.category.as_ref().map(|c| c.name.clone()),
-                category_kind: t.category.as_ref().and_then(|c| c.kind),
-                category_group: t.category.and_then(|c| c.group),
+                external_data: t.external_data,
                 exclude_from_cashflow: false,
             })
             .collect();
@@ -1723,7 +1719,7 @@ mod tests {
             currency_code: Some("NZD".to_string()),
             description: description.to_string(),
             merchant: None,
-            category: None,
+            external_data: None,
         }
     }
 

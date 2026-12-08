@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 use zen_expression::{Expression, expression::Standard, vm::VM};
 
 use sure_core::{
-    AppError, AppResult, PreviewMatch, PreviewRequest, Rule, RulePreview, RuleRunKind, RunResult,
-    SaveRule,
+    AppError, AppResult, ExternalData, PreviewMatch, PreviewRequest, Rule, RulePreview,
+    RuleRunKind, RunResult, SaveRule,
 };
 
 use crate::ports::{PlannedApplication, RuleRepo, TxCtx};
@@ -29,8 +29,8 @@ use crate::ports::{PlannedApplication, RuleRepo, TxCtx};
 /// [`RuleService::categorize_new`].
 #[async_trait]
 pub trait AutoCategorize: Send + Sync {
-    /// Apply enabled rules, then pending import-category fallbacks, to uncategorised rows.
-    /// `Ok(None)` means no rule-run audit entry was needed.
+    /// Apply the enabled rules to everything still uncategorised. `Ok(None)` means there was
+    /// nothing to do and nothing was written.
     async fn categorize_new(&self) -> AppResult<Option<RunResult>>;
 }
 
@@ -175,26 +175,26 @@ impl RuleService {
     ///   bury the audit log — the one place a person looks to see what a rule actually did —
     ///   under a standing stream of empty entries.
     ///
-    /// Returns the persisted rule run, if any. Import-category fallbacks finish afterwards
-    /// without creating a rule-run record.
+    /// Returns `None` in that second case, and otherwise the persisted run, which is undoable
+    /// from the rules page like any other.
     pub async fn categorize_new(&self) -> AppResult<Option<RunResult>> {
         let rules = self.rules.enabled_rules().await?;
+        if rules.is_empty() {
+            return Ok(None);
+        }
         let rows = self.rules.load_uncategorized_contexts().await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
         let (matched, applications) = plan_run(&rules, &rows);
-        let run = if applications.is_empty() {
-            None
-        } else {
-            Some(
-                self.rules
-                    .persist_run(None, RuleRunKind::Auto, matched, applications)
-                    .await?,
-            )
-        };
-        // Another import can commit while rules are evaluated. Only finish fallbacks for
-        // the rows these rules actually considered, so a concurrent batch cannot skip them.
-        let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
-        self.rules.apply_import_categories(&ids).await?;
-        Ok(run)
+        if applications.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.rules
+                .persist_run(None, RuleRunKind::Auto, matched, applications)
+                .await?,
+        ))
     }
 
     /// Preview which transactions an expression would match, without changing anything.
@@ -415,6 +415,10 @@ fn build_context(row: &TxCtx, cur: &Current) -> Map<String, Value> {
         json!(row.merchant.clone().unwrap_or_default()),
     );
     obj.insert("notes".into(), json!(row.notes.clone().unwrap_or_default()));
+    obj.insert(
+        "external_data".into(),
+        external_data_context(row.external_data.as_ref()),
+    );
     obj.insert("currency".into(), json!(row.currency_code));
     obj.insert("account_id".into(), json!(row.account_id));
     obj.insert("account".into(), json!(row.account_name));
@@ -435,6 +439,25 @@ fn build_context(row: &TxCtx, cur: &Current) -> Map<String, Value> {
     }
     write_current(&mut obj, cur);
     obj
+}
+
+/// `external_data` as a rule sees it: always an object carrying every key, with `""` for
+/// whatever the source did not send — the same convention as `merchant` and `notes`.
+///
+/// Never `null`, and never a missing key, because zen-expression fails the *whole* expression
+/// when a string function meets `null`: `contains(lower(description), 'x') or
+/// contains(lower(external_data.category), 'y')` would otherwise stop matching on its
+/// description half for every row without external data.
+fn external_data_context(data: Option<&ExternalData>) -> Value {
+    let text = |v: Option<&String>| json!(v.map(String::as_str).unwrap_or(""));
+    json!({
+        "source": data.map(|d| d.source.as_str()).unwrap_or(""),
+        "type": text(data.and_then(|d| d.kind.as_ref())),
+        "category": text(data.and_then(|d| d.category.as_ref())),
+        "group": text(data.and_then(|d| d.group.as_ref())),
+        "merchant": text(data.and_then(|d| d.merchant.as_ref())),
+        "merchant_website": text(data.and_then(|d| d.merchant_website.as_ref())),
+    })
 }
 
 /// Write the context fields a run can change while it is walking a row's rules.
@@ -553,6 +576,7 @@ pub fn validate_expression(expression: &str) -> AppResult<()> {
         "amount": -12.5, "amount_minor": -1250, "abs_amount": 12.5,
         "is_income": false, "is_expense": true,
         "description": "sample", "merchant": "sample", "merchant_id": null, "notes": "",
+        "external_data": external_data_context(None),
         "currency": "NZD", "account_id": 1, "account": "sample", "account_kind": "bank",
         "category_id": null, "exclude_from_cashflow": false,
         "date": "2026-01-01", "year": 2026, "month": 1, "day": 1
@@ -587,7 +611,57 @@ mod tests {
             account_name: "Everyday".to_string(),
             account_kind: AccountKind::Bank,
             counterparty_account_id: None,
+            external_data: None,
         }
+    }
+
+    fn matches(row: &TxCtx, expression: &str) -> bool {
+        let context = build_context(row, &Current::of(row));
+        let program = zen_expression::compile_expression(expression).expect("compiles");
+        program_matches(&program, &context, &mut VM::new())
+    }
+
+    /// The point of `external_data`: a rule can match on what the source said, including the
+    /// built-in shape (`category_id == null and external_data.category in [...]`).
+    #[test]
+    fn rules_match_on_external_data() {
+        let mut row = ctx(1, -450, None);
+        row.external_data = Some(ExternalData {
+            kind: Some("EFTPOS".into()),
+            category: Some("Haircuts and treatments".into()),
+            group: Some("Appearance".into()),
+            ..ExternalData::from_source("akahu")
+        });
+        assert!(matches(
+            &row,
+            "contains(lower(external_data.category), 'haircut')"
+        ));
+        assert!(matches(
+            &row,
+            "category_id == null and external_data.category in ['Bakeries', 'Haircuts and treatments']"
+        ));
+        assert!(matches(
+            &row,
+            "external_data.source == 'akahu' and external_data.type == 'EFTPOS'"
+        ));
+        assert!(!matches(&row, "external_data.merchant_website != ''"));
+        row.category_id = Some(3);
+        assert!(!matches(
+            &row,
+            "category_id == null and external_data.category in ['Haircuts and treatments']"
+        ));
+    }
+
+    /// A row with no external data still evaluates every string function over it, so an
+    /// `or` with a description branch keeps matching instead of erroring as a whole.
+    #[test]
+    fn a_row_without_external_data_does_not_poison_a_compound_rule() {
+        let row = ctx(1, -450, None);
+        assert!(matches(
+            &row,
+            "contains(lower(external_data.category), 'cafe') or contains(lower(description), 'flat')"
+        ));
+        assert!(matches(&row, "external_data.category == ''"));
     }
 
     fn rule(id: i64, expression: &str, set_category_id: i64) -> Rule {
@@ -622,9 +696,6 @@ mod tests {
     }
     #[async_trait]
     impl RuleRepo for FakeRules {
-        async fn apply_import_categories(&self, _ids: &[i64]) -> AppResult<()> {
-            Ok(())
-        }
         async fn load_contexts(&self) -> AppResult<Vec<TxCtx>> {
             Ok(self.contexts.clone())
         }

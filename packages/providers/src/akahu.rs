@@ -24,10 +24,9 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde_json::Value;
 use sure_app::ports::{
-    AccountDisconnected, ProviderBalance, ProviderCategory, ProviderTransaction, SyncContext,
-    TransactionProvider,
+    AccountDisconnected, ProviderBalance, ProviderTransaction, SyncContext, TransactionProvider,
 };
-use sure_core::{AccountKind, IsoDate, ProviderAccount};
+use sure_core::{AccountKind, ExternalData, IsoDate, ProviderAccount};
 
 use crate::http::{Endpoint, Pacing, Throttle};
 
@@ -744,18 +743,29 @@ fn map_transaction(t: akahu_client::Transaction) -> Option<ProviderTransaction> 
         return None;
     }
 
-    // `category` and `merchant` always arrive together from Akahu's enrichment engine
-    // (both fields of the same flattened `enriched_data`), so pull both from one match.
-    let (merchant, category) = match t.enriched_data {
-        Some(e) => (
-            Some(e.merchant.name),
-            Some(ProviderCategory {
-                name: e.category.name.to_string(),
-                group: Some(e.category.groups.personal_finance.name.to_string()),
-                kind: None, // bank-feed enrichment is spending — defaults to expense
-            }),
-        ),
-        None => (None, None),
+    // What Akahu says about the transaction, for rules to match on. A curated subset of the
+    // model: its classification (type, NZFCC category and group, merchant) and nothing that
+    // identifies a person — the ids, the balance, and the description, which already has its
+    // own column. `category` and `merchant` arrive together, from one flattened
+    // `enriched_data`, so one match fills both.
+    let merchant = t.enriched_data.as_ref().map(|e| e.merchant.name.clone());
+    let external_data = ExternalData {
+        kind: Some(t.kind.as_str().to_string()),
+        category: t
+            .enriched_data
+            .as_ref()
+            .map(|e| e.category.name.to_string()),
+        group: t
+            .enriched_data
+            .as_ref()
+            .map(|e| e.category.groups.personal_finance.name.to_string()),
+        merchant: merchant.clone(),
+        merchant_website: t
+            .enriched_data
+            .as_ref()
+            .and_then(|e| e.merchant.website.as_ref())
+            .map(|w| w.to_string()),
+        ..ExternalData::from_source("akahu")
     };
 
     Some(ProviderTransaction {
@@ -768,7 +778,7 @@ fn map_transaction(t: akahu_client::Transaction) -> Option<ProviderTransaction> 
         currency_code: None,
         description: t.description,
         merchant,
-        category,
+        external_data: Some(external_data),
     })
 }
 
@@ -979,7 +989,14 @@ mod tests {
         assert_eq!(txn.currency_code, None);
         assert_eq!(txn.description, "Salary");
         assert_eq!(txn.merchant, None);
-        assert!(txn.category.is_none());
+        // Unenriched, but the type is still recorded for rules.
+        assert_eq!(
+            txn.external_data,
+            Some(ExternalData {
+                kind: Some("CREDIT".into()),
+                ..ExternalData::from_source("akahu")
+            })
+        );
     }
 
     #[test]
@@ -1010,11 +1027,16 @@ mod tests {
         let t: akahu_client::Transaction = serde_json::from_str(json).unwrap();
         let txn = map_transaction(t).expect("a representable amount maps");
         assert_eq!(txn.merchant, Some("The Roastery".to_string()));
-        let category = txn
-            .category
-            .expect("enriched transaction should carry a category");
-        assert_eq!(category.name, "Cafes and restaurants");
-        assert_eq!(category.group.as_deref(), Some("Lifestyle"));
+        assert_eq!(
+            txn.external_data,
+            Some(ExternalData {
+                kind: Some("DEBIT".into()),
+                category: Some("Cafes and restaurants".into()),
+                group: Some("Lifestyle".into()),
+                merchant: Some("The Roastery".into()),
+                ..ExternalData::from_source("akahu")
+            })
+        );
     }
 
     #[test]
@@ -1500,16 +1522,20 @@ mod tests {
         let mapped: Vec<_> = page.items.into_iter().filter_map(map_transaction).collect();
         assert_eq!(mapped.len(), 2);
         assert_eq!(mapped[0].merchant, Some("The Roastery".to_string()));
-        let category = mapped[0]
-            .category
+        let data = mapped[0]
+            .external_data
             .as_ref()
-            .expect("the enriched row carries a category");
-        assert_eq!(category.name, "Cafes and restaurants");
-        assert_eq!(category.group.as_deref(), Some("Lifestyle"));
+            .expect("the row carries external data");
+        assert_eq!(data.category.as_deref(), Some("Cafes and restaurants"));
+        assert_eq!(data.group.as_deref(), Some("Lifestyle"));
         // Flatten swallowing the fields would show up here too: an unenriched row must stay
         // unenriched rather than pick up an empty merchant/category.
         assert_eq!(mapped[1].merchant, None);
-        assert!(mapped[1].category.is_none());
+        let bare = mapped[1].external_data.as_ref().expect("still typed");
+        assert_eq!(
+            (bare.category.as_ref(), bare.merchant.as_ref()),
+            (None, None)
+        );
     }
 
     #[test]

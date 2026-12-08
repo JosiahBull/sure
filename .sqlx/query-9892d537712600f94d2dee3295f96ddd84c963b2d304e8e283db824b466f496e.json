@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", account_id, posted_at, amount_minor, currency_code, description,\n                      merchant, merchant_id, notes, category_id, exclude_from_cashflow AS \"exclude_from_cashflow!: bool\",\n                      linked_transaction_id, counterparty_account_id,\n                      provider, external_id, categorized_by_rule_id,\n                      ownership, person_id, created_at, updated_at\n                 FROM transactions WHERE external_id = ?1",
+  "query": "UPDATE transactions SET account_id=?2, posted_at=?3, amount_minor=?4,\n              currency_code=?5, description=?6, merchant=?7, notes=?8, category_id=?9,\n              exclude_from_cashflow=?10, merchant_id=?11, ownership=?12, person_id=?13,\n              counterparty_account_id=?14,\n              categorized_by_rule_id=NULL, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')\n           WHERE id=?1\n           RETURNING id AS \"id!\", account_id, posted_at, amount_minor, currency_code, description,\n                     merchant, merchant_id, notes, category_id, exclude_from_cashflow AS \"exclude_from_cashflow!: bool\",\n                     linked_transaction_id, counterparty_account_id,\n                     provider, external_id, external_data, categorized_by_rule_id,\n                     ownership, person_id, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -169,8 +169,19 @@
         }
       },
       {
-        "name": "categorized_by_rule_id",
+        "name": "external_data",
         "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "external_data"
+          }
+        }
+      },
+      {
+        "name": "categorized_by_rule_id",
+        "ordinal": 16,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -181,7 +192,7 @@
       },
       {
         "name": "ownership",
-        "ordinal": 16,
+        "ordinal": 17,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -192,7 +203,7 @@
       },
       {
         "name": "person_id",
-        "ordinal": 17,
+        "ordinal": 18,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -203,7 +214,7 @@
       },
       {
         "name": "created_at",
-        "ordinal": 18,
+        "ordinal": 19,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -214,7 +225,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 19,
+        "ordinal": 20,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -225,10 +236,10 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 14
     },
     "nullable": [
-      false,
+      null,
       false,
       false,
       false,
@@ -239,6 +250,7 @@
       true,
       true,
       false,
+      true,
       true,
       true,
       true,
@@ -250,5 +262,5 @@
       false
     ]
   },
-  "hash": "4aed5d1dba9cec9b71847e7f037484fdf22f5d91f240094e01db0dddaeaf7693"
+  "hash": "9892d537712600f94d2dee3295f96ddd84c963b2d304e8e283db824b466f496e"
 }

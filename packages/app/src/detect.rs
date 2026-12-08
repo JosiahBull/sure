@@ -87,9 +87,7 @@ mod tests {
             currency_code: Some("NZD".into()),
             description: description.to_string(),
             merchant: None,
-            category_name: None,
-            category_group: None,
-            category_kind: None,
+            external_data: None,
             exclude_from_cashflow: false,
         }
     }

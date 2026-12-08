@@ -1777,6 +1777,13 @@
         {#if t.linked_transaction_id}
           <div class="d-row"><span class="d-k">Transfer</span><span class="d-v">Linked to another account ⇄</span></div>
         {/if}
+        {#if t.external_data?.category || t.external_data?.type}
+          <!-- What the bank feed said, which rules can match as "Source category" / "Source type". -->
+          <div class="d-row stack">
+            <span class="d-k">From {t.external_data.source}</span>
+            <span class="d-v wrap-text">{[[t.external_data.group, t.external_data.category].filter(Boolean).join(" › "), t.external_data.type].filter(Boolean).join(" · ")}</span>
+          </div>
+        {/if}
         {#if t.notes}
           <div class="d-row stack"><span class="d-k">Notes</span><span class="d-v wrap-text">{t.notes}</span></div>
         {/if}

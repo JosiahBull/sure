@@ -1704,126 +1704,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/category-mappings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CategoryMapping"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SaveCategoryMapping"];
-                };
-            };
-            responses: {
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CategoryMapping"];
-                    };
-                };
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorBody"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/category-mappings/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: number;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SaveCategoryMapping"];
-                };
-            };
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CategoryMapping"];
-                    };
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorBody"];
-                    };
-                };
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorBody"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/config/export": {
         parameters: {
             query?: never;
@@ -5482,22 +5362,6 @@ export interface components {
          */
         CategoryKind: "income" | "expense" | "transfer";
         /**
-         * @description A source category translated into a user-managed category. A null destination disables
-         *     the mapping without forgetting the source label on the next import.
-         */
-        CategoryMapping: {
-            /** Format: int64 */
-            id: number;
-            /** @description An adapter or upload source key, shared across its accounts (for example `akahu`). */
-            source: string;
-            source_group: string;
-            source_name: string;
-            /** Format: int64 */
-            category_id?: number | null;
-            created_at: string;
-            updated_at: string;
-        };
-        /**
          * @description A category plus its nested children, for rendering the category tree.
          *
          *     `#[schema(no_recursion)]` is required: this type is self-referential via
@@ -5859,6 +5723,34 @@ export interface components {
             source: string;
             /** @description The area this source can answer for, for the UI to explain a miss with. */
             coverage: string;
+        };
+        /**
+         * @description What the source of an imported transaction said about it, kept beside the transaction so
+         *     rules can match on it (`external_data.category in ['Bakeries', 'Cafes and restaurants']`).
+         *
+         *     A **curated** subset, not the provider's payload: only classification fields, never the
+         *     identifying ones (counterparty account numbers, particulars, references). Keys are this
+         *     type's spelling, so an upstream rename is fixed in its adapter rather than breaking every
+         *     rule that names the key.
+         *
+         *     Every field is optional except `source`: a rule reading a key the source did not send
+         *     gets `null`, which compares unequal to any string rather than failing.
+         */
+        ExternalData: {
+            /** @description The adapter that produced it: `akahu`, `asb`, `sharesies`. */
+            source: string;
+            /** @description The source's own transaction type, as it spells it (Akahu's `EFTPOS`, ASB's `INT`). */
+            type?: string | null;
+            /** @description The source's category (Akahu's NZFCC name, e.g. "Cafes and restaurants"). */
+            category?: string | null;
+            /** @description The broader group the category sits in (e.g. "Lifestyle"). */
+            group?: string | null;
+            /**
+             * @description The source's merchant name. Distinct from the transaction's own `merchant`, which is
+             *     what Sure resolved it to.
+             */
+            merchant?: string | null;
+            merchant_website?: string | null;
         };
         /**
          * @description The sign-of-amount split the stat bar draws: money in, or money out. Zero counts as income,
@@ -6713,7 +6605,9 @@ export interface components {
              *     Fields available: `amount`, `amount_minor`, `abs_amount`, `is_income`,
              *     `is_expense`, `description`, `merchant`, `merchant_id`, `notes`, `currency`,
              *     `account`, `account_kind`, `account_id`, `category_id`, `exclude_from_cashflow`,
-             *     `counterparty_account_id`, `date`, `year`, `month`, `day`.
+             *     `counterparty_account_id`, `date`, `year`, `month`, `day`, and `external_data` — what
+             *     the import's source said, as an object of strings (`source`, `type`, `category`,
+             *     `group`, `merchant`, `merchant_website`), each `""` when the source did not send it.
              */
             expression: string;
             /** Format: int64 */
@@ -6914,13 +6808,6 @@ export interface components {
             icon?: string | null;
             /** Format: int64 */
             sort_order?: number;
-        };
-        SaveCategoryMapping: {
-            source: string;
-            source_group?: string;
-            source_name: string;
-            /** Format: int64 */
-            category_id?: number | null;
         };
         SaveCron: {
             name: string;
@@ -7294,6 +7181,7 @@ export interface components {
             counterparty_account_id?: number | null;
             provider?: string | null;
             external_id?: string | null;
+            external_data?: components["schemas"]["ExternalData"] | null;
             /**
              * Format: int64
              * @description Which rule (if any) last set this transaction's category.
