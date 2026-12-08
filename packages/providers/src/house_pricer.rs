@@ -106,6 +106,89 @@ impl HousePricerProvider {
             throttle: Throttle::new(pacing),
         }
     }
+
+    /// Sort one client call's outcome into found, nothing, or a failure.
+    async fn checked<T>(&self, result: Result<T, HousePricerError>) -> anyhow::Result<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            // No match is the ordinary answer, not a failure: House Pricer covers one city, so
+            // every address outside it answers this way, as does one with a typo. The caller —
+            // a pre-flight the person is watching, or the monthly poll — decides what to do with
+            // "nothing".
+            Err(HousePricerError::NotFound) => {
+                tracing::debug!("no property matched the address given");
+                Ok(None)
+            }
+            // The one outcome that changes what this process does next rather than only what it
+            // reports: a refusal arms a stand-down window, so the *next* caller is turned away
+            // before a request goes out instead of adding to whatever caused this. The client
+            // recognised it, because it owns the response the `Retry-After` arrived on; the
+            // window it becomes is this crate's policy.
+            Err(HousePricerError::RateLimited {
+                status,
+                retry_after,
+            }) => Err(self.throttle.note_refusal(HOST, status, retry_after).await),
+            // CLAUDE.md rule 2's escape hatch: `HousePricerError` is `#[non_exhaustive]`, so a
+            // catch-all is the only option — and every remaining variant means the same thing
+            // here (the estimate could not be fetched), differing only in the message.
+            Err(other) => Err(anyhow::Error::new(other)),
+        }
+    }
+
+    /// Resolve `query` to one property: `/match` first, then — for a Christchurch address
+    /// written with the city rather than the suburb — `/search` to find the upstream's
+    /// canonical spelling, and `/match` again on that.
+    ///
+    /// Each request takes its own permit, so a fallback costs up to three paced requests.
+    async fn lookup(&self, query: &str) -> anyhow::Result<Option<PropertyMatch>> {
+        self.throttle.acquire(HOST).await?;
+        if let Some(found) = self.checked(self.client.match_address(query).await).await? {
+            return Ok(Some(found));
+        }
+
+        // `/match` needs the canonical suburb, whereas an account form commonly stores the city,
+        // and `/search` finds nothing if the city is left on. Only broaden Christchurch (the
+        // feed's coverage) or a street with no locality at all; an explicitly different
+        // locality must never resolve to a Christchurch namesake.
+        let street = match query.split_once(',') {
+            Some((street, locality)) if locality.trim().eq_ignore_ascii_case("Christchurch") => {
+                street.trim()
+            }
+            Some(_) => return Ok(None),
+            None => query.trim(),
+        };
+        self.throttle.acquire(HOST).await?;
+        let Some(candidates) = self.checked(self.client.search(street).await).await? else {
+            return Ok(None);
+        };
+        // Search is fuzzy. Require the exact street and house/unit number, and refuse
+        // ambiguity rather than choosing the first result or a neighbouring title.
+        let mut exact = candidates.into_iter().filter(|candidate| {
+            candidate
+                .street_address
+                .split(',')
+                .next()
+                .is_some_and(|address| address.trim().eq_ignore_ascii_case(street))
+        });
+        let Some(candidate) = exact.next() else {
+            return Ok(None);
+        };
+        anyhow::ensure!(
+            exact.next().is_none(),
+            "Multiple properties match this street address; include the suburb"
+        );
+        self.throttle.acquire(HOST).await?;
+        let found = self
+            .checked(self.client.match_address(&candidate.street_address).await)
+            .await?;
+        if let Some(found) = &found {
+            anyhow::ensure!(
+                found.unit_of_property_id == candidate.unit_of_property_id,
+                "House Pricer returned a different property after address search"
+            );
+        }
+        Ok(found)
+    }
 }
 
 #[async_trait]
@@ -133,36 +216,10 @@ impl PropertyEstimateProvider for HousePricerProvider {
         // upstream answered, and "nothing here" is the answer. The label set is closed and
         // carries no part of `query`, which is a street address.
         crate::http::timed("house_pricer", "fetch_estimate", async {
-            // Inside the timing, deliberately, as in the other three: waiting for a permit is
+            // Inside the timing, deliberately, as in the other adapters: waiting for a permit is
             // time the caller spent on this call, and a metric that measured only the flight
             // would look healthy while every request queued behind the pacer.
-            self.throttle.acquire(HOST).await?;
-            match self.client.match_address(query).await {
-                Ok(property) => parse_estimate(property).map(Some),
-                // The one outcome that changes what this process does next rather than only what
-                // it reports: a refusal arms a stand-down window, so the *next* caller is turned
-                // away before a request goes out instead of adding to whatever caused this. The
-                // client recognised it, because it owns the response the `Retry-After` arrived
-                // on; the window it becomes is this crate's policy.
-                Err(HousePricerError::RateLimited {
-                    status,
-                    retry_after,
-                }) => Err(self.throttle.note_refusal(HOST, status, retry_after).await),
-                // No match is the ordinary answer, not a failure: House Pricer covers one city,
-                // so every address outside it answers this way, as does one with a typo. The
-                // caller — a pre-flight the person is watching, or the monthly poll — decides
-                // what to do with "nothing".
-                Err(HousePricerError::NotFound) => {
-                    tracing::debug!("no property matched the address given");
-                    Ok(None)
-                }
-                // CLAUDE.md rule 2's escape hatch: `HousePricerError` is `#[non_exhaustive]`, so
-                // a catch-all is the only option — and it is the right answer anyway, because
-                // every remaining variant means the same thing to this caller (the estimate
-                // could not be fetched) and differs only in the message. The two above are the
-                // ones that change behaviour, and they are named.
-                Err(other) => Err(anyhow::Error::new(other)),
-            }
+            self.lookup(query).await?.map(parse_estimate).transpose()
         })
         .await
     }

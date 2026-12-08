@@ -1,5 +1,4 @@
-//! The House Pricer adapter's outbound behaviour: that it paces itself, and that a refusal
-//! stands it down instead of being retried straight back into.
+//! House Pricer address resolution, request pacing, and refusal cooldowns.
 //!
 //! Stub-served, and never recorded. This is the second upstream (after Akahu) whose traffic this
 //! repository will not keep: a `/match` response is a dossier on one dwelling — street address,
@@ -54,15 +53,25 @@ async fn stub_cluster() -> ClusterHandle {
 /// what makes a request count meaningful below: a second call that does not arrive was stopped
 /// by the adapter, not by a retired stub's 503.
 async fn stub_match(cluster: &ClusterHandle, status: StatusCode, body: impl Into<Bytes>) {
+    stub_response(cluster, r"^/match$", status, body, None).await;
+}
+
+async fn stub_response(
+    cluster: &ClusterHandle,
+    path: &str,
+    status: StatusCode,
+    body: impl Into<Bytes>,
+    times: Option<u32>,
+) {
     cluster
         .command_sender()
         .send(Command::Stub {
             upstream: Some("house_pricer".into()),
-            matcher: RequestMatcher::new().method(Method::GET).path(r"^/match$"),
+            matcher: RequestMatcher::new().method(Method::GET).path(path),
             response: StubbedResponse::new(status)
                 .header("content-type", "application/json")
                 .body(body),
-            times: None,
+            times,
         })
         .await
         .expect("register a stub");
@@ -164,6 +173,7 @@ async fn a_no_match_leaves_the_adapter_available() {
     let cluster = stub_cluster().await;
     stub_match(&cluster, StatusCode::NOT_FOUND, REFUSED_BODY).await;
 
+    stub_response(&cluster, r"^/search$", StatusCode::OK, "[]", None).await;
     let provider = provider_at(&cluster);
     assert!(
         provider
@@ -181,7 +191,165 @@ async fn a_no_match_leaves_the_adapter_available() {
             .expect("no cooldown was armed")
             .is_none()
     );
-    assert_eq!(requests_seen(&cluster).await, 2);
+    assert_eq!(requests_seen(&cluster).await, 4);
 
     cluster.shutdown().await.expect("cluster stops");
+}
+
+#[tokio::test]
+async fn resolves_a_city_address_through_search_before_matching_the_suburb() {
+    let cluster = stub_cluster().await;
+    stub_response(&cluster, r"^/match$", StatusCode::NOT_FOUND, "{}", Some(1)).await;
+    stub_response(
+        &cluster,
+        r"^/search$",
+        StatusCode::OK,
+        format!("[{MATCH_BODY}]"),
+        None,
+    )
+    .await;
+    stub_match(&cluster, StatusCode::OK, MATCH_BODY).await;
+    let estimate = provider_at(&cluster)
+        .fetch_estimate("123 Kowhai Street, Christchurch")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(estimate.matched_address, "123 kowhai street, riccarton");
+    assert_eq!(estimate.value_minor, 650_000_00);
+    assert_eq!(requests_seen(&cluster).await, 3);
+    let queries: Vec<_> = cluster
+        .recorder()
+        .exchanges()
+        .await
+        .iter()
+        .map(|exchange| {
+            let url = reqwest::Url::parse(&format!("http://stub{}", exchange.request.uri)).unwrap();
+            (
+                url.path().to_owned(),
+                url.query_pairs()
+                    .find(|(key, _)| key == "q")
+                    .unwrap()
+                    .1
+                    .into_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        queries,
+        vec![
+            ("/match".into(), "123 Kowhai Street, Christchurch".into()),
+            ("/search".into(), "123 Kowhai Street".into()),
+            ("/match".into(), "123 kowhai street, riccarton".into()),
+        ]
+    );
+    cluster.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn search_never_selects_a_neighbour_or_an_ambiguous_title() {
+    for (body, ambiguous) in [
+        (
+            format!("[{}]", MATCH_BODY.replace("123 kowhai", "123a kowhai")),
+            false,
+        ),
+        (format!("[{MATCH_BODY},{MATCH_BODY}]"), true),
+        ("[]".into(), false),
+    ] {
+        let cluster = stub_cluster().await;
+        stub_match(&cluster, StatusCode::NOT_FOUND, "{}").await;
+        stub_response(&cluster, r"^/search$", StatusCode::OK, body, None).await;
+        let result = provider_at(&cluster)
+            .fetch_estimate("123 Kowhai Street, Christchurch")
+            .await;
+        if ambiguous {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Multiple properties")
+            );
+        } else {
+            assert!(result.unwrap().is_none());
+        }
+        assert_eq!(requests_seen(&cluster).await, 2);
+        cluster.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_explicit_other_city_is_not_replaced_with_a_christchurch_namesake() {
+    let cluster = stub_cluster().await;
+    stub_match(&cluster, StatusCode::NOT_FOUND, "{}").await;
+    assert!(
+        provider_at(&cluster)
+            .fetch_estimate("123 Kowhai Street, Auckland")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(requests_seen(&cluster).await, 1);
+    cluster.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_search_refusal_stands_down_subsequent_lookups() {
+    let cluster = stub_cluster().await;
+    stub_match(&cluster, StatusCode::NOT_FOUND, "{}").await;
+    stub_response(
+        &cluster,
+        r"^/search$",
+        StatusCode::TOO_MANY_REQUESTS,
+        REFUSED_BODY,
+        None,
+    )
+    .await;
+    let provider = provider_at(&cluster);
+    assert!(
+        provider
+            .fetch_estimate("123 Kowhai Street")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("429")
+    );
+    assert!(
+        provider
+            .fetch_estimate("123 Kowhai Street")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("not sent")
+    );
+    assert_eq!(requests_seen(&cluster).await, 2);
+    cluster.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_changed_property_after_search_is_not_valued() {
+    let cluster = stub_cluster().await;
+    stub_response(&cluster, r"^/match$", StatusCode::NOT_FOUND, "{}", Some(1)).await;
+    stub_response(
+        &cluster,
+        r"^/search$",
+        StatusCode::OK,
+        format!("[{MATCH_BODY}]"),
+        None,
+    )
+    .await;
+    stub_match(
+        &cluster,
+        StatusCode::OK,
+        MATCH_BODY.replace("000000000001", "000000000002"),
+    )
+    .await;
+    let result = provider_at(&cluster)
+        .fetch_estimate("123 Kowhai Street, Christchurch")
+        .await;
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("different property")
+    );
+    cluster.shutdown().await.unwrap();
 }

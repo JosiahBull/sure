@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-/// One property, as `GET /match?q=<address>` describes it.
+/// One property, as `GET /match?q=<address>` describes it, and each element of `GET /search`.
 ///
 /// **A deliberate subset.** The response carries ~45 fields; this reads four. That is not
 /// laziness about coverage — every additional field is one more piece of somebody's house that
@@ -84,6 +84,17 @@ mod tests {
         .expect("a match with no model output parses");
         assert_eq!(parsed.gross_sale_price_predicted_model_a, None);
         assert_eq!(parsed.gross_sale_price_predicted_model_b, None);
+    }
+
+    /// `/search` answers with a list of the same shape.
+    #[test]
+    fn parses_a_search_listing() {
+        let parsed: Vec<PropertyMatch> =
+            serde_json::from_str(&format!("[{MATCH},{MATCH}]")).expect("a search listing parses");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[1].unit_of_property_id, "UOP-0000001");
+        let empty: Vec<PropertyMatch> = serde_json::from_str("[]").expect("no hits parses");
+        assert!(empty.is_empty());
     }
 
     /// The property that keeps this crate from breaking on somebody else's release: the
