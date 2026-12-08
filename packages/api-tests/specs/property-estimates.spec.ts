@@ -376,3 +376,27 @@ test("the configured source and its coverage are discoverable", async ({ api }) 
   expect(data!.source).toBe("house_pricer");
   expect(data!.coverage).toBe("Christchurch, New Zealand");
 });
+
+test("a city address resolves to a suburb and subscribes to monthly estimates", async ({ testproxy, api }) => {
+  const acc = await createAccount(api, "Suburb lookup", "real_estate", "NZD", {
+    metadata: { profile: "property", address_line1: ADDRESS_LINE1, city: "Christchurch" },
+  });
+  await testproxy.stub({ upstream: "house_pricer", method: "GET", path_pattern: "^/api/property/core/match$",
+    status: 404, body: NO_MATCH_BODY, times: 1 });
+  await testproxy.stub({ upstream: "house_pricer", method: "GET", path_pattern: "^/api/property/core/search$",
+    status: 200, body: `[${match(PROPERTY_ID, 650000)}]` });
+  await testproxy.stub({ upstream: "house_pricer", method: "GET", path_pattern: "^/api/property/core/match$",
+    status: 200, body: match(PROPERTY_ID, 650000) });
+  const preview = await api.GET("/api/accounts/{id}/property-estimate/preview", {
+    params: { path: { id: acc.id } },
+  });
+  expect(preview.response.status).toBe(200);
+  expect(preview.data!.matched_address).toBe(MATCHED_ADDRESS);
+  expect((await valuations(api, acc.id)).data).toEqual([]);
+  const subscribed = await api.POST("/api/accounts/{id}/property-estimate", {
+    params: { path: { id: acc.id } },
+  });
+  expect(subscribed.response.status).toBe(200);
+  expect(subscribed.data!.metadata).toMatchObject({ house_pricer: { property_id: PROPERTY_ID } });
+  expect((await valuations(api, acc.id)).data).toMatchObject([{ value_minor: 650_000_00, source: "estimate" }]);
+});

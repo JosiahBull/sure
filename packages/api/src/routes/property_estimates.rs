@@ -79,8 +79,8 @@ pub struct EstimateCoverage {
 
 /// Build the address to look up: what the caller asked for, else the account's own address.
 ///
-/// `"<line1>, <city>"` — the shape the upstream's own `streetAddress` comes back in, which is
-/// what its matcher is happiest with. `address_line2` is deliberately left out: a unit number
+/// `"<line1>, <city>"`. The upstream's own `streetAddress` names the suburb, so a city here is
+/// resolved to it by the provider. `address_line2` is deliberately left out: a unit number
 /// belongs to a dwelling within a title, and including it turns a match into a miss.
 fn address_of(metadata: &AccountMetadata) -> Option<String> {
     let AccountMetadata::Property(meta) = metadata else {

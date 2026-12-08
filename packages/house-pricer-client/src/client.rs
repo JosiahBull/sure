@@ -46,7 +46,8 @@ impl HousePricerClient {
         self
     }
 
-    /// Look one address up: `GET /match?q=<address>`.
+    /// Match a canonical street-and-suburb address: `GET /match?q=<address>`.
+    /// Use [`Self::search`] to resolve a city address to the upstream spelling.
     ///
     /// [`HousePricerError::NotFound`] is the ordinary answer for an address the upstream does
     /// not cover — House Pricer is Christchurch-only — and for one with a typo. It is an error
@@ -58,6 +59,23 @@ impl HousePricerClient {
     /// in an address silently truncates the search. It also encodes identically every time,
     /// which a record/replay proxy needs — it compares the query verbatim.
     pub async fn match_address(&self, query: &str) -> Result<PropertyMatch, HousePricerError> {
+        self.get("match", query).await
+    }
+
+    /// Search for canonical addresses: `GET /search?q=<address>`.
+    ///
+    /// Fuzzy, and capped upstream at ten results; no hits is `Ok(vec![])` (a `200 []`), not
+    /// [`HousePricerError::NotFound`]. Give it the street alone — a trailing `, Christchurch`
+    /// makes it find nothing.
+    pub async fn search(&self, query: &str) -> Result<Vec<PropertyMatch>, HousePricerError> {
+        self.get("search", query).await
+    }
+
+    async fn get<T: serde::de::DeserializeOwned>(
+        &self,
+        operation: &str,
+        query: &str,
+    ) -> Result<T, HousePricerError> {
         let query = query.trim();
         if query.is_empty() {
             // Refused here rather than sent. The upstream answers a blank `q` with a 400, and
@@ -69,8 +87,8 @@ impl HousePricerClient {
 
         // Parsing the concatenated base is safe in a way parsing the bare base would not be:
         // `Url` normalises an empty path to `/`, so round-tripping a bare origin through it can
-        // produce a doubled slash — but `{base}/match` always has a path already.
-        let mut url = reqwest::Url::parse(&format!("{}/match", self.base_url))
+        // produce a doubled slash — but `{base}/{operation}` always has a path already.
+        let mut url = reqwest::Url::parse(&format!("{}/{operation}", self.base_url))
             .map_err(|e| HousePricerError::InvalidUrl(e.to_string()))?;
         url.query_pairs_mut().append_pair("q", query);
 
