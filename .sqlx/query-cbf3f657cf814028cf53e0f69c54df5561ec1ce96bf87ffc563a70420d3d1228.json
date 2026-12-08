@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", account_id, posted_at, amount_minor, currency_code, description,\n                  merchant, merchant_id, notes, category_id, exclude_from_cashflow AS \"exclude_from_cashflow!: bool\",\n                  linked_transaction_id, counterparty_account_id,\n                     provider, external_id, categorized_by_rule_id,\n                  ownership, person_id, created_at, updated_at\n             FROM transactions WHERE id = ?1",
+  "query": "SELECT id AS \"id!\", account_id, posted_at, amount_minor, currency_code,\n                      description, merchant, notes, category_id,\n                      exclude_from_cashflow AS \"exclude_from_cashflow!: bool\", linked_transaction_id,\n                      counterparty_account_id, provider,\n                      external_id, external_data, categorized_by_rule_id, merchant_id, ownership, person_id,\n                      created_at, updated_at\n                 FROM transactions ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -81,19 +81,8 @@
         }
       },
       {
-        "name": "merchant_id",
-        "ordinal": 7,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "merchant_id"
-          }
-        }
-      },
-      {
         "name": "notes",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +93,7 @@
       },
       {
         "name": "category_id",
-        "ordinal": 9,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +104,7 @@
       },
       {
         "name": "exclude_from_cashflow!: bool",
-        "ordinal": 10,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -126,7 +115,7 @@
       },
       {
         "name": "linked_transaction_id",
-        "ordinal": 11,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +126,7 @@
       },
       {
         "name": "counterparty_account_id",
-        "ordinal": 12,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,7 +137,7 @@
       },
       {
         "name": "provider",
-        "ordinal": 13,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -159,12 +148,23 @@
       },
       {
         "name": "external_id",
-        "ordinal": 14,
+        "ordinal": 13,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "transactions",
             "name": "external_id"
+          }
+        }
+      },
+      {
+        "name": "external_data",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "external_data"
           }
         }
       },
@@ -180,8 +180,19 @@
         }
       },
       {
-        "name": "ownership",
+        "name": "merchant_id",
         "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "merchant_id"
+          }
+        }
+      },
+      {
+        "name": "ownership",
+        "ordinal": 17,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -192,7 +203,7 @@
       },
       {
         "name": "person_id",
-        "ordinal": 17,
+        "ordinal": 18,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -203,7 +214,7 @@
       },
       {
         "name": "created_at",
-        "ordinal": 18,
+        "ordinal": 19,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -214,7 +225,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 19,
+        "ordinal": 20,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -225,7 +236,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       false,
@@ -237,8 +248,9 @@
       true,
       true,
       true,
-      true,
       false,
+      true,
+      true,
       true,
       true,
       true,
@@ -250,5 +262,5 @@
       false
     ]
   },
-  "hash": "e093b7229b9db1c2250dc26f3b0e1bbcd6f38ba1a8500775834138b255e4ed7d"
+  "hash": "cbf3f657cf814028cf53e0f69c54df5561ec1ce96bf87ffc563a70420d3d1228"
 }

@@ -250,9 +250,7 @@ pub(crate) fn derive_rows(
             currency_code: Some(currency.to_string()),
             description: describe(delta_minor, class).to_string(),
             merchant: None,
-            category_name: None,
-            category_group: None,
-            category_kind: None,
+            external_data: None,
             exclude_from_cashflow: false,
         });
     }

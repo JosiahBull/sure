@@ -73,7 +73,6 @@ use std::time::Duration;
 pub mod accounts;
 pub mod brokerage;
 pub mod categories;
-pub mod category_mappings;
 pub mod crons;
 pub mod currencies;
 pub mod equity;
@@ -306,6 +305,19 @@ fn is_in_memory(database_url: &str) -> bool {
     let rest = rest.strip_prefix("//").unwrap_or(rest);
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     path == ":memory:" || query.split('&').any(|pair| pair == "mode=memory")
+}
+
+/// Parse a stored `transactions.external_data` value — the one place that column becomes
+/// [`sure_core::ExternalData`] on the way in. Every writer serialises that same type, so JSON
+/// that does not parse as it is a real error, not a default.
+pub(crate) fn parse_external_data(
+    raw: Option<String>,
+) -> sure_core::AppResult<Option<sure_core::ExternalData>> {
+    raw.map(|raw| serde_json::from_str(&raw))
+        .transpose()
+        .map_err(|e| {
+            sure_core::AppError::Internal(anyhow::anyhow!("unreadable external_data: {e}"))
+        })
 }
 
 /// Run all pending migrations. Called on startup and by the test harness.

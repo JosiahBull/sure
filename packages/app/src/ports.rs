@@ -19,9 +19,9 @@ use serde_json::Value;
 use sure_core::{
     Account, AccountEquity, AccountKind, AppResult, BulkUpdate, Category, CategoryKind,
     CategoryNode, Cron, CronRun, CronRunResult, Currency, DividendDetail, EquityExercise,
-    EquityGrant, HoldingLot, HousePricerLink, ImportRecord, ImportSource, LinkProviderAccount,
-    LinkProviderGroup, LinkRequest, LotKind, McpMode, Merchant, NewCurrency, NewValuation,
-    Ownership, Person, Provider, ProviderAccount, ProviderKind, ProviderSync, Rule,
+    EquityGrant, ExternalData, HoldingLot, HousePricerLink, ImportRecord, ImportSource,
+    LinkProviderAccount, LinkProviderGroup, LinkRequest, LotKind, McpMode, Merchant, NewCurrency,
+    NewValuation, Ownership, Person, Provider, ProviderAccount, ProviderKind, ProviderSync, Rule,
     RuleApplicationDetail, RuleRun, RuleRunKind, RunResult, SaveAccount, SaveCategory, SaveCron,
     SaveExercise, SaveGrant, SaveHoldingLot, SaveMerchant, SavePerson, SaveProvider, SaveRule,
     SaveTransaction, Settings, StockPrice, SyncOutcome, Transaction, TransferRequest, TxFeedQuery,
@@ -70,21 +70,10 @@ pub struct ProviderTransaction {
     pub currency_code: Option<String>,
     pub description: String,
     pub merchant: Option<String>,
-    /// The source's own classification for this transaction (e.g. Akahu's NZFCC
-    /// enrichment), if it has one — used to find an existing Sure category and suggest a
-    /// default for a newly-seen merchant. Imports never recreate removed categories.
-    pub category: Option<ProviderCategory>,
-}
-
-/// A merchant category as classified by the provider's own taxonomy.
-#[derive(Debug, Clone)]
-pub struct ProviderCategory {
-    /// Specific category name (e.g. "Cafes and restaurants"), matched under `group`.
-    pub name: String,
-    /// Broader grouping (e.g. "Lifestyle"), if the source has one.
-    pub group: Option<String>,
-    /// The source's flow direction hint. The matched Sure category keeps its existing kind.
-    pub kind: Option<CategoryKind>,
+    /// What the source said about this transaction (Akahu's NZFCC enrichment, ASB's
+    /// transaction type), stored for rules to match on. An import never turns it into a
+    /// category itself; the built-in rules do, after the user's own.
+    pub external_data: Option<ExternalData>,
 }
 
 /// Everything a provider needs to perform a sync. Cheap to copy (just references), so the
@@ -596,6 +585,7 @@ pub struct TxCtx {
     /// The account on the other side, where one is already recorded — a rule can read it as
     /// well as set it, so "tag this only if it isn't tagged yet" is expressible.
     pub counterparty_account_id: Option<i64>,
+    pub external_data: Option<ExternalData>,
 }
 
 /// One decided change from a rule evaluation, ready to be persisted.
@@ -624,9 +614,7 @@ pub struct ImportRow {
     pub currency_code: Option<String>,
     pub description: String,
     pub merchant: Option<String>,
-    pub category_name: Option<String>,
-    pub category_group: Option<String>,
-    pub category_kind: Option<CategoryKind>,
+    pub external_data: Option<ExternalData>,
     /// Excluded from spend/income reports, but still counted towards balances and net worth
     /// (see `sure_app::reports::load_ledger_window`, which filters nothing). What an opening-balance
     /// row needs: it moves the account's value without being money earned or spent.
@@ -957,8 +945,6 @@ pub trait FxRatesRepo: Send + Sync {
 #[async_trait]
 pub trait RuleRepo: Send + Sync {
     async fn load_contexts(&self) -> AppResult<Vec<TxCtx>>;
-    /// Consume pending import-category fallbacks after the explicit rules have run.
-    async fn apply_import_categories(&self, ids: &[i64]) -> AppResult<()>;
     /// The same, narrowed to transactions that have no category yet.
     ///
     /// What the unattended pass after an import or a sync evaluates
@@ -1157,17 +1143,6 @@ pub trait TransactionRepo: Send + Sync {
 
 #[async_trait]
 pub trait CategoryRepo: Send + Sync {
-    async fn list_mappings(&self) -> AppResult<Vec<sure_core::CategoryMapping>>;
-    async fn create_mapping(
-        &self,
-        input: sure_core::SaveCategoryMapping,
-    ) -> AppResult<sure_core::CategoryMapping>;
-    async fn update_mapping(
-        &self,
-        id: i64,
-        input: sure_core::SaveCategoryMapping,
-    ) -> AppResult<sure_core::CategoryMapping>;
-
     async fn list(&self) -> AppResult<Vec<Category>>;
     async fn tree(&self) -> AppResult<Vec<CategoryNode>>;
     async fn create(&self, input: SaveCategory) -> AppResult<Category>;

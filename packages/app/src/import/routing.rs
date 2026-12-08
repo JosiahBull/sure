@@ -573,9 +573,7 @@ mod tests {
                     currency_code: None,
                     description: String::new(),
                     merchant: None,
-                    category_name: None,
-                    category_group: None,
-                    category_kind: None,
+                    external_data: None,
                     exclude_from_cashflow: false,
                 })
                 .collect(),

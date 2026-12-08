@@ -42,8 +42,12 @@ impl SureMcp {
                        transaction; truthy means match. Fields: amount, amount_minor, \
                        abs_amount, is_income, is_expense, description, merchant, \
                        merchant_id, notes, currency, account, account_kind, account_id, \
-                       category_id, exclude_from_cashflow, date, year, month, day. Example: \
-                       is_expense and contains(lower(description), 'countdown')",
+                       category_id, exclude_from_cashflow, counterparty_account_id, date, \
+                       year, month, day, and external_data — what the bank feed said, an \
+                       object of strings (source, type, category, group, merchant, \
+                       merchant_website), each '' when absent. Example: is_expense and \
+                       (contains(lower(description), 'countdown') or \
+                       external_data.category == 'Supermarkets and grocery stores')",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     pub async fn preview_rule(

@@ -29,6 +29,7 @@ pub(crate) struct TransactionRow {
     pub(crate) counterparty_account_id: Option<i64>,
     pub(crate) provider: Option<String>,
     pub(crate) external_id: Option<String>,
+    pub(crate) external_data: Option<String>,
     pub(crate) categorized_by_rule_id: Option<i64>,
     pub(crate) ownership: Option<String>,
     pub(crate) person_id: Option<i64>,
@@ -73,6 +74,7 @@ impl TryFrom<TransactionRow> for Transaction {
             counterparty_account_id: r.counterparty_account_id,
             provider: r.provider,
             external_id: r.external_id,
+            external_data: crate::parse_external_data(r.external_data)?,
             categorized_by_rule_id: r.categorized_by_rule_id,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -128,7 +130,7 @@ pub async fn credits_since(
         r#"SELECT id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                   merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                   linked_transaction_id, counterparty_account_id,
-                     provider, external_id, categorized_by_rule_id,
+                     provider, external_id, external_data, categorized_by_rule_id,
                   ownership, person_id, created_at, updated_at
              FROM transactions
             WHERE amount_minor > 0
@@ -452,7 +454,7 @@ pub async fn create(db: &Db, input: SaveTransaction) -> AppResult<Transaction> {
            RETURNING id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                      merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                      linked_transaction_id, counterparty_account_id,
-                     provider, external_id, categorized_by_rule_id,
+                     provider, external_id, external_data, categorized_by_rule_id,
                      ownership, person_id, created_at, updated_at"#,
         input.account_id,
         posted_at,
@@ -488,12 +490,12 @@ pub async fn update(db: &Db, id: i64, input: SaveTransaction) -> AppResult<Trans
               currency_code=?5, description=?6, merchant=?7, notes=?8, category_id=?9,
               exclude_from_cashflow=?10, merchant_id=?11, ownership=?12, person_id=?13,
               counterparty_account_id=?14,
-              categorized_by_rule_id=NULL, pending_category_id=NULL, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+              categorized_by_rule_id=NULL, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id=?1
            RETURNING id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                      merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                      linked_transaction_id, counterparty_account_id,
-                     provider, external_id, categorized_by_rule_id,
+                     provider, external_id, external_data, categorized_by_rule_id,
                      ownership, person_id, created_at, updated_at"#,
         id,
         input.account_id,
@@ -574,7 +576,6 @@ pub async fn bulk_update(db: &Db, input: BulkUpdate) -> AppResult<i64> {
             // Manually reassigning the category clears the "categorised by rule" marker so a
             // later rule re-run won't clobber the manual choice — same as the single update.
             set.push("categorized_by_rule_id = NULL");
-            set.push("pending_category_id = NULL");
         }
         if let Some(mid) = merchant_id {
             set.push("merchant_id = ");
@@ -872,7 +873,7 @@ pub async fn create_transfer(db: &Db, req: TransferRequest) -> AppResult<Vec<Tra
            RETURNING id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                      merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                      linked_transaction_id, counterparty_account_id,
-                     provider, external_id, categorized_by_rule_id,
+                     provider, external_id, external_data, categorized_by_rule_id,
                      ownership, person_id, created_at, updated_at"#,
         req.from_account_id,
         posted_at,
@@ -893,7 +894,7 @@ pub async fn create_transfer(db: &Db, req: TransferRequest) -> AppResult<Vec<Tra
            RETURNING id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                      merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                      linked_transaction_id, counterparty_account_id,
-                     provider, external_id, categorized_by_rule_id,
+                     provider, external_id, external_data, categorized_by_rule_id,
                      ownership, person_id, created_at, updated_at"#,
         req.to_account_id,
         posted_at,
@@ -1035,7 +1036,7 @@ async fn fetch(db: &Db, id: i64) -> AppResult<Transaction> {
         r#"SELECT id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                   merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                   linked_transaction_id, counterparty_account_id,
-                     provider, external_id, categorized_by_rule_id,
+                     provider, external_id, external_data, categorized_by_rule_id,
                   ownership, person_id, created_at, updated_at
              FROM transactions WHERE id = ?1"#,
         id
@@ -2098,9 +2099,7 @@ mod tests {
                 currency_code: None,
                 description: "imported".to_string(),
                 merchant: None,
-                category_name: None,
-                category_group: None,
-                category_kind: None,
+                external_data: None,
                 exclude_from_cashflow: false,
             })
             .collect();
@@ -2205,9 +2204,7 @@ mod tests {
                     currency_code: None,
                     description: "Opening balance".to_string(),
                     merchant: None,
-                    category_name: None,
-                    category_group: None,
-                    category_kind: None,
+                    external_data: None,
                     exclude_from_cashflow: true,
                 },
                 crate::providers::ImportRow {
@@ -2217,9 +2214,7 @@ mod tests {
                     currency_code: None,
                     description: "Coffee".to_string(),
                     merchant: None,
-                    category_name: None,
-                    category_group: None,
-                    category_kind: None,
+                    external_data: None,
                     exclude_from_cashflow: false,
                 },
             ],

@@ -80,7 +80,7 @@ pub fn parse_rows(payload: &str) -> anyhow::Result<Vec<ProviderTransaction>> {
             currency_code: get(&record, i_ccy).map(|s| s.to_uppercase()),
             description,
             merchant: get(&record, i_merchant),
-            category: None,
+            external_data: None,
         });
     }
     Ok(out)

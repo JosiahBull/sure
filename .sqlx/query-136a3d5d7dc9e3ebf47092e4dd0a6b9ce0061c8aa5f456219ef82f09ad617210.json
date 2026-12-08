@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n                  SET external_data = j.value,\n                      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n                 FROM json_each(?2) AS j\n                WHERE transactions.provider = ?1\n                  AND transactions.external_id = j.key\n                  AND transactions.external_data IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "136a3d5d7dc9e3ebf47092e4dd0a6b9ce0061c8aa5f456219ef82f09ad617210"
+}

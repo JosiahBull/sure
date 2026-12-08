@@ -62,6 +62,13 @@ export const FIELDS: FieldDef[] = [
   { key: "assigned_merchant", label: "Assigned merchant", type: "ref", zen: "merchant_id", ref: "merchant" },
   { key: "currency", label: "Currency", type: "enum", zen: "currency", enumSource: "currency" },
   { key: "notes", label: "Notes", type: "text", zen: "notes", placeholder: "e.g. reimburse" },
+  // What the import's source said (`external_data`): `""` when it sent nothing, so every text
+  // operator works on rows without it.
+  { key: "source_category", label: "Source category", type: "text", zen: "external_data.category", placeholder: "e.g. cafes and restaurants" },
+  { key: "source_group", label: "Source group", type: "text", zen: "external_data.group", placeholder: "e.g. lifestyle" },
+  { key: "source_type", label: "Source type", type: "text", zen: "external_data.type", placeholder: "e.g. eftpos" },
+  { key: "source_merchant", label: "Source merchant", type: "text", zen: "external_data.merchant", placeholder: "e.g. the warehouse" },
+  { key: "source", label: "Source", type: "text", zen: "external_data.source", placeholder: "e.g. akahu" },
   { key: "exclude_from_cashflow", label: "Exclude From Cashflow", type: "bool", zen: "exclude_from_cashflow" },
   { key: "year", label: "Year", type: "int", zen: "year", placeholder: "2026" },
   { key: "month", label: "Month", type: "enum", zen: "month", enumSource: "month" },
@@ -400,6 +407,12 @@ function tokenize(src: string): Tok[] {
     if (isIdStart(c)) {
       let j = i + 1;
       while (j < n && isId(src[j])) j++;
+      // A member path (`external_data.category`) is one identifier. `..` is a range, never a
+      // member access, and needs an identifier character after the dot to get here.
+      while (src[j] === "." && isIdStart(src[j + 1] ?? "")) {
+        j += 2;
+        while (j < n && isId(src[j])) j++;
+      }
       const word = src.slice(i, j);
       i = j;
       if (word === "and" || word === "or" || word === "not" || word === "in") toks.push({ t: word });
@@ -415,7 +428,12 @@ function tokenize(src: string): Tok[] {
 
 class Parser {
   private pos = 0;
-  constructor(private toks: Tok[]) {}
+  private toks: Tok[];
+  // A plain field rather than a parameter property, so Node can load this module with type
+  // stripping alone (`scripts/expr-roundtrip.mjs`).
+  constructor(toks: Tok[]) {
+    this.toks = toks;
+  }
   private peek(): Tok | undefined {
     return this.toks[this.pos];
   }

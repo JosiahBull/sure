@@ -54,7 +54,9 @@ pub struct Rule {
     /// Fields available: `amount`, `amount_minor`, `abs_amount`, `is_income`,
     /// `is_expense`, `description`, `merchant`, `merchant_id`, `notes`, `currency`,
     /// `account`, `account_kind`, `account_id`, `category_id`, `exclude_from_cashflow`,
-    /// `counterparty_account_id`, `date`, `year`, `month`, `day`.
+    /// `counterparty_account_id`, `date`, `year`, `month`, `day`, and `external_data` — what
+    /// the import's source said, as an object of strings (`source`, `type`, `category`,
+    /// `group`, `merchant`, `merchant_website`), each `""` when the source did not send it.
     pub expression: String,
     pub set_category_id: Option<i64>,
     pub set_exclude_from_cashflow: Option<bool>,

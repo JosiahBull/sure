@@ -72,9 +72,7 @@ fn row(t: ProviderTransaction, exclude_from_cashflow: bool) -> ImportRow {
         currency_code: t.currency_code,
         description: t.description,
         merchant: t.merchant,
-        category_name: t.category.as_ref().map(|c| c.name.clone()),
-        category_kind: t.category.as_ref().and_then(|c| c.kind),
-        category_group: t.category.and_then(|c| c.group),
+        external_data: t.external_data,
         exclude_from_cashflow,
     }
 }

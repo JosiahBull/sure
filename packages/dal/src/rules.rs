@@ -3,7 +3,7 @@
 //! itself lives in the API crate (it owns `zen-expression`); this layer loads the
 //! contexts, then persists the changes the evaluator decided on.
 
-use sure_core::{AccountKind, AppError, AppResult, RuleRunKind};
+use sure_core::{AccountKind, AppError, AppResult, ExternalData, RuleRunKind};
 pub use sure_core::{
     PreviewMatch, PreviewRequest, Rule, RuleApplicationDetail, RulePreview, RuleRun, RunResult,
     SaveRule,
@@ -60,6 +60,7 @@ struct TxCtxRow {
     account_name: String,
     account_kind: String,
     counterparty_account_id: Option<i64>,
+    external_data: Option<String>,
 }
 
 /// A transaction row denormalised for rule evaluation. The API crate reads these
@@ -82,6 +83,7 @@ pub struct TxCtx {
     pub account_name: String,
     pub account_kind: AccountKind,
     pub counterparty_account_id: Option<i64>,
+    pub external_data: Option<ExternalData>,
 }
 
 impl TryFrom<TxCtxRow> for TxCtx {
@@ -110,6 +112,7 @@ impl TryFrom<TxCtxRow> for TxCtx {
             exclude_from_cashflow: r.exclude_from_cashflow,
             categorized_by_rule_id: r.categorized_by_rule_id,
             counterparty_account_id: r.counterparty_account_id,
+            external_data: crate::parse_external_data(r.external_data)?,
             account_name: r.account_name,
         })
     }
@@ -329,7 +332,7 @@ pub async fn load_contexts(db: &Db) -> AppResult<Vec<TxCtx>> {
         r#"SELECT t.id AS "id!", t.account_id, t.posted_at, t.amount_minor, t.currency_code,
                   cur.decimal_places, t.description, t.merchant, t.merchant_id, t.notes,
                   t.category_id, t.exclude_from_cashflow AS "exclude_from_cashflow!: bool", t.categorized_by_rule_id,
-                  t.counterparty_account_id,
+                  t.counterparty_account_id, t.external_data,
                   a.name AS account_name, a.kind AS account_kind
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id
@@ -371,7 +374,7 @@ pub async fn load_uncategorized_contexts(db: &Db) -> AppResult<Vec<TxCtx>> {
         r#"SELECT t.id AS "id!", t.account_id, t.posted_at, t.amount_minor, t.currency_code,
                   cur.decimal_places, t.description, t.merchant, t.merchant_id, t.notes,
                   t.category_id, t.exclude_from_cashflow AS "exclude_from_cashflow!: bool", t.categorized_by_rule_id,
-                  t.counterparty_account_id,
+                  t.counterparty_account_id, t.external_data,
                   a.name AS account_name, a.kind AS account_kind
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id

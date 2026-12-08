@@ -274,9 +274,7 @@ impl BrokerageRepo for SqliteStore {
                 currency_code: r.currency_code.clone(),
                 description: r.description.clone(),
                 merchant: r.merchant.clone(),
-                category_name: r.category_name.clone(),
-                category_group: r.category_group.clone(),
-                category_kind: r.category_kind,
+                external_data: r.external_data.clone(),
                 exclude_from_cashflow: r.exclude_from_cashflow,
             })
             .collect();
@@ -488,14 +486,12 @@ fn tx_ctx(r: crate::rules::TxCtx) -> TxCtx {
         account_name: r.account_name,
         account_kind: r.account_kind, // already `sure_core::AccountKind`, parsed in the DAL
         counterparty_account_id: r.counterparty_account_id,
+        external_data: r.external_data,
     }
 }
 
 #[async_trait]
 impl RuleRepo for SqliteStore {
-    async fn apply_import_categories(&self, ids: &[i64]) -> AppResult<()> {
-        crate::category_mappings::apply_pending(&self.db, ids).await
-    }
     async fn load_contexts(&self) -> AppResult<Vec<TxCtx>> {
         Ok(crate::rules::load_contexts(&self.db)
             .await?
@@ -768,9 +764,7 @@ impl ProviderRepo for SqliteStore {
                 currency_code: r.currency_code.clone(),
                 description: r.description.clone(),
                 merchant: r.merchant.clone(),
-                category_name: r.category_name.clone(),
-                category_group: r.category_group.clone(),
-                category_kind: r.category_kind,
+                external_data: r.external_data.clone(),
                 exclude_from_cashflow: r.exclude_from_cashflow,
             })
             .collect();
@@ -925,23 +919,6 @@ impl TransactionRepo for SqliteStore {
 
 #[async_trait]
 impl CategoryRepo for SqliteStore {
-    async fn list_mappings(&self) -> AppResult<Vec<sure_core::CategoryMapping>> {
-        crate::category_mappings::list(&self.db).await
-    }
-    async fn create_mapping(
-        &self,
-        input: sure_core::SaveCategoryMapping,
-    ) -> AppResult<sure_core::CategoryMapping> {
-        crate::category_mappings::create(&self.db, input).await
-    }
-    async fn update_mapping(
-        &self,
-        id: i64,
-        input: sure_core::SaveCategoryMapping,
-    ) -> AppResult<sure_core::CategoryMapping> {
-        crate::category_mappings::update(&self.db, id, input).await
-    }
-
     async fn list(&self) -> AppResult<Vec<Category>> {
         crate::categories::list(&self.db).await
     }

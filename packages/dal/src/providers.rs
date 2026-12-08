@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde_json::json;
-use sure_core::{AppError, AppResult, CategoryKind, SyncOutcome};
+use sure_core::{AppError, AppResult, ExternalData, SyncOutcome};
 pub use sure_core::{
     LinkGroupMember, LinkProviderAccount, LinkProviderGroup, Provider, ProviderSync, SaveProvider,
     SyncRequest,
@@ -61,6 +61,7 @@ impl From<ProviderRow> for Provider {
 }
 
 /// A normalised transaction handed from a provider to be imported (dedupe on external id).
+#[derive(Debug, Clone)]
 pub struct ImportRow {
     pub external_id: String,
     pub posted_at: String,
@@ -68,18 +69,13 @@ pub struct ImportRow {
     pub currency_code: Option<String>,
     pub description: String,
     pub merchant: Option<String>,
-    /// The source's own classification for this transaction (e.g. Akahu's NZFCC
-    /// category), if any — matched to an existing Sure category under `category_group`.
-    /// Unknown or removed categories are left for the user's rules or manual edits.
-    pub category_name: Option<String>,
-    pub category_group: Option<String>,
+    /// What the source said about the transaction, stored as JSON for rules to match on.
+    /// The import never turns it into a category itself.
+    pub external_data: Option<ExternalData>,
     /// Excluded from spend/income reports, but still counted towards balances and net
     /// worth. What an opening-balance row needs: it moves the account's value without
     /// being money earned or spent.
     pub exclude_from_cashflow: bool,
-    /// The provider's category kind. Imports reuse the user's category and its kind rather
-    /// than creating a new category from this hint.
-    pub category_kind: Option<CategoryKind>,
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -331,17 +327,25 @@ pub async fn account_currency(db: &Db, account_id: i64) -> AppResult<String> {
 const IMPORT_CHUNK_ROWS: usize = 1000;
 
 /// Per-row values that had to be looked up (or created) before the row could be written:
-/// the currency it settles in and the ids its merchant/category resolved to.
+/// the currency it settles in, the merchant it resolved to and that merchant's default
+/// category, and the external data rendered to the JSON the column holds.
 struct ResolvedRow {
     currency_code: String,
     merchant_id: Option<i64>,
     category_id: Option<i64>,
-    pending_category_id: Option<i64>,
+    external_data: Option<String>,
 }
 
-/// Insert fetched transactions, deduping on (provider, external_id). Reuses existing
-/// category mappings and finds or creates merchants from source-supplied enrichment. An
-/// existing merchant's default takes precedence; mapped categories wait for explicit rules. Returns (imported, skipped).
+/// Insert fetched transactions, deduping on (provider, external_id), and find or create
+/// merchants from source-supplied enrichment. Returns (imported, skipped).
+///
+/// The only category an import sets is a known merchant's saved default. Everything else is
+/// left to the rules that run after it (`RuleService::categorize_new`), which can read the
+/// source's own labels in `external_data`.
+///
+/// A row that already exists is not rewritten — except that one with no `external_data` yet
+/// takes it from the fresh copy, so transactions imported before the column existed fill in
+/// whenever their source sends them again.
 ///
 /// Writes in chunked transactions of [`IMPORT_CHUNK_ROWS`]. Row-at-a-time autocommit — what
 /// this did before — took the database's write lock once per row, so a 100 000-row backfill
@@ -362,8 +366,6 @@ pub async fn import_transactions(
     // Caches so a sync of many transactions sharing a handful of merchants/categories
     // (the common case) doesn't re-look-up the same name on every row.
     let mut merchant_cache = HashMap::new();
-    let mut category_cache = HashMap::new();
-    let source = provider_tag.split('#').next().unwrap_or(provider_tag);
 
     for chunk in rows.chunks(IMPORT_CHUNK_ROWS) {
         // Resolve merchants/categories *before* opening the write transaction. Find-or-create
@@ -371,27 +373,8 @@ pub async fn import_transactions(
         // open would hold the single write lock across every one of those round trips.
         let mut resolved = Vec::with_capacity(chunk.len());
         for t in chunk {
-            let pending_category_id = match &t.category_name {
-                Some(name) if !name.trim().is_empty() => {
-                    let key = (name.clone(), t.category_group.clone());
-                    if let Some(&id) = category_cache.get(&key) {
-                        id
-                    } else {
-                        let id = crate::category_mappings::resolve(
-                            db,
-                            source,
-                            t.category_group.as_deref(),
-                            name,
-                        )
-                        .await?;
-                        category_cache.insert(key, id);
-                        id
-                    }
-                }
-                _ => None,
-            };
-            // Imported labels are fallbacks, not saved merchant preferences. New merchants
-            // have no manual default; existing user defaults still take precedence.
+            // A newly-seen merchant gets no default: defaults are a person's choice, and the
+            // source's label already reaches the rules through `external_data`.
             let (merchant_id, category_id) = match &t.merchant {
                 Some(name) if !name.trim().is_empty() => {
                     let (id, default_category_id) =
@@ -407,11 +390,12 @@ pub async fn import_transactions(
                     .unwrap_or_else(|| account_currency.to_string()),
                 merchant_id,
                 category_id,
-                pending_category_id: if category_id.is_none() {
-                    pending_category_id
-                } else {
-                    None
-                },
+                external_data: t
+                    .external_data
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|e| AppError::Internal(e.into()))?,
             });
         }
 
@@ -450,7 +434,7 @@ async fn insert_chunk(
     let mut builder = sqlx::QueryBuilder::new(
         "INSERT OR IGNORE INTO transactions
             (account_id, posted_at, amount_minor, currency_code, description, merchant,
-             merchant_id, category_id, pending_category_id, provider, external_id, exclude_from_cashflow) ",
+             merchant_id, category_id, external_data, provider, external_id, exclude_from_cashflow) ",
     );
     builder.push_values(chunk.iter().zip(resolved), |mut row, (t, r)| {
         row.push_bind(account_id)
@@ -461,12 +445,41 @@ async fn insert_chunk(
             .push_bind(t.merchant.as_deref())
             .push_bind(r.merchant_id)
             .push_bind(r.category_id)
-            .push_bind(r.pending_category_id)
+            .push_bind(r.external_data.as_deref())
             .push_bind(provider_tag)
             .push_bind(t.external_id.as_str())
             .push_bind(t.exclude_from_cashflow);
     });
     let inserted = builder.build().execute(&mut *tx).await?.rows_affected();
+
+    // Fill in `external_data` on rows that were already here without it. Keyed by external id
+    // in one JSON object, so the whole chunk is one checked statement whatever its length.
+    // Only a NULL is filled: external data is never rewritten once recorded, so a rule that
+    // has already run on it saw what the row still says.
+    let fill: serde_json::Map<String, serde_json::Value> = chunk
+        .iter()
+        .zip(resolved)
+        .filter_map(|(t, r)| {
+            let data = r.external_data.as_deref()?;
+            Some((t.external_id.clone(), serde_json::from_str(data).ok()?))
+        })
+        .collect();
+    if !fill.is_empty() {
+        let fill = serde_json::Value::Object(fill).to_string();
+        sqlx::query!(
+            r#"UPDATE transactions
+                  SET external_data = j.value,
+                      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 FROM json_each(?2) AS j
+                WHERE transactions.provider = ?1
+                  AND transactions.external_id = j.key
+                  AND transactions.external_data IS NULL"#,
+            provider_tag,
+            fill
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(inserted as i64)
 }
@@ -632,6 +645,7 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
     use std::str::FromStr;
     use sure_core::AccountKind;
+    use sure_core::CategoryKind;
 
     async fn test_db() -> Db {
         let pool = SqlitePoolOptions::new()
@@ -1080,27 +1094,35 @@ mod tests {
         .unwrap()
     }
 
+    /// The rule pass a sync or file import runs once its rows have landed — the only thing
+    /// that turns a source's label into a category now.
     async fn finish_import(db: &Db) {
-        let ids: Vec<_> = crate::rules::load_uncategorized_contexts(db)
-            .await
-            .unwrap()
-            .iter()
-            .map(|r| r.id)
-            .collect();
-        crate::category_mappings::apply_pending(db, &ids)
-            .await
-            .unwrap();
+        sure_app::rules::RuleService::new(std::sync::Arc::new(crate::store::SqliteStore::new(
+            db.clone(),
+        )))
+        .categorize_new()
+        .await
+        .unwrap();
     }
 
     async fn imported_row(db: &Db, external_id: &str) -> sure_core::Transaction {
+        imported_row_from(db, "akahu#1", external_id).await
+    }
+
+    async fn imported_row_from(
+        db: &Db,
+        provider: &str,
+        external_id: &str,
+    ) -> sure_core::Transaction {
         sqlx::query_as!(
             crate::transactions::TransactionRow,
             r#"SELECT id AS "id!", account_id, posted_at, amount_minor, currency_code, description,
                       merchant, merchant_id, notes, category_id, exclude_from_cashflow AS "exclude_from_cashflow!: bool",
                       linked_transaction_id, counterparty_account_id,
-                      provider, external_id, categorized_by_rule_id,
+                      provider, external_id, external_data, categorized_by_rule_id,
                       ownership, person_id, created_at, updated_at
-                 FROM transactions WHERE external_id = ?1"#,
+                 FROM transactions WHERE provider = ?1 AND external_id = ?2"#,
+            provider,
             external_id
         )
         .fetch_one(db)
@@ -1118,15 +1140,21 @@ mod tests {
             currency_code: None,
             description: "Flat White".to_string(),
             merchant: Some(merchant.to_string()),
-            category_name: Some(category.to_string()),
-            category_group: Some(group.to_string()),
-            category_kind: None,
+            external_data: Some(ExternalData {
+                kind: Some("EFTPOS".to_string()),
+                category: Some(category.to_string()),
+                group: Some(group.to_string()),
+                merchant: Some(merchant.to_string()),
+                ..ExternalData::from_source("akahu")
+            }),
             exclude_from_cashflow: false,
         }
     }
 
+    /// The import itself files nothing: it records what the source said and creates the
+    /// merchant, and the built-in rule that runs after it does the filing.
     #[tokio::test]
-    async fn import_reuses_a_seeded_category_and_creates_a_merchant() {
+    async fn a_built_in_rule_files_an_import_by_its_source_category() {
         let db = test_db().await;
         let initial_categories = crate::categories::list(&db).await.unwrap();
         let account = crate::accounts::create(&db, new_account_input("Everyday"))
@@ -1147,11 +1175,27 @@ mod tests {
         )
         .await
         .unwrap();
+        let landed = imported_row(&db, "trans_1").await;
+        assert_eq!(
+            landed.category_id, None,
+            "an import sets no category itself"
+        );
+        assert_eq!(
+            landed
+                .external_data
+                .as_ref()
+                .and_then(|d| d.category.as_deref()),
+            Some("Cafes and restaurants")
+        );
 
         finish_import(&db).await;
         let txn = imported_row(&db, "trans_1").await;
         let merchant_id = txn.merchant_id.expect("merchant should be resolved");
         let category_id = txn.category_id.expect("category should be resolved");
+        let rule_id = txn.categorized_by_rule_id.expect("filed by a rule");
+        let rule = crate::rules::get(&db, rule_id).await.unwrap();
+        assert_eq!(rule.name, "Source category → Cafes and restaurants");
+        assert_eq!(rule.priority, 1000, "after every rule a person writes");
 
         let cats = crate::categories::list(&db).await.unwrap();
         assert_eq!(cats.len(), initial_categories.len());
@@ -1170,72 +1214,8 @@ mod tests {
             .find(|m| m.id == merchant_id)
             .unwrap();
         assert_eq!(merchant.name, "The Roastery");
-        // Provider mappings stay separate from manual merchant defaults.
+        // A source's label never becomes a merchant default; only a person sets those.
         assert_eq!(merchant.category_id, None);
-    }
-
-    #[tokio::test]
-    async fn import_reuses_an_existing_category_case_insensitively() {
-        let db = test_db().await;
-        let account = crate::accounts::create(&db, new_account_input("Everyday"))
-            .await
-            .unwrap();
-        let existing = crate::categories::create(
-            &db,
-            sure_core::SaveCategory {
-                name: "cafes and restaurants".to_string(),
-                parent_id: None,
-                kind: sure_core::CategoryKind::Expense,
-                color: None,
-                icon: None,
-                sort_order: 0,
-            },
-        )
-        .await
-        .unwrap();
-
-        import_transactions(
-            &db,
-            account.id,
-            "NZD",
-            "akahu#1",
-            // No group — the existing category is top-level, so it must match on
-            // (name, parent) to be reused rather than creating a duplicate.
-            &[ImportRow {
-                external_id: "trans_2".to_string(),
-                posted_at: "2026-01-05T09:30:00+00:00".to_string(),
-                amount_minor: -450,
-                currency_code: None,
-                description: "Flat White".to_string(),
-                merchant: Some("The Roastery".to_string()),
-                category_name: Some("Cafes And Restaurants".to_string()),
-                category_group: None,
-                category_kind: None,
-                exclude_from_cashflow: false,
-            }],
-        )
-        .await
-        .unwrap();
-
-        finish_import(&db).await;
-        let txn = imported_row(&db, "trans_2").await;
-        assert_eq!(txn.category_id, Some(existing.id));
-        // No duplicate was created for the differently-cased name.
-        //
-        // Counted among *top-level* categories only, which is what the contract above actually says:
-        // a category is identified by (name, parent), so a same-named one nested under a group is a
-        // different category and not a duplicate of this one. The default-rules migration seeds
-        // exactly that — "Cafes and restaurants" under "Lifestyle" — and a name-only count started
-        // finding two, reporting a duplicate that was never created.
-        let matches = crate::categories::list(&db)
-            .await
-            .unwrap()
-            .into_iter()
-            .filter(|c| {
-                c.parent_id.is_none() && c.name.eq_ignore_ascii_case("cafes and restaurants")
-            })
-            .count();
-        assert_eq!(matches, 1);
     }
 
     /// A plain row with no enrichment: what a chunking test needs many of.
@@ -1247,9 +1227,7 @@ mod tests {
             currency_code: currency_code.map(str::to_string),
             description: "Bus fare".to_string(),
             merchant: None,
-            category_name: None,
-            category_group: None,
-            category_kind: None,
+            external_data: None,
             exclude_from_cashflow: false,
         }
     }
@@ -1547,48 +1525,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_provider_group_does_not_match_a_top_level_category() {
-        let db = test_db().await;
-        let account = crate::accounts::create(&db, new_account_input("Everyday"))
-            .await
-            .unwrap();
-        crate::categories::create(
-            &db,
-            sure_core::SaveCategory {
-                name: "Groceries".to_string(),
-                parent_id: None,
-                kind: CategoryKind::Expense,
-                color: None,
-                icon: None,
-                sort_order: 0,
-            },
-        )
-        .await
-        .unwrap();
-        import_transactions(
-            &db,
-            account.id,
-            "NZD",
-            "akahu#1",
-            &[enriched_row(
-                "trans_1",
-                "The Grocer",
-                "Groceries",
-                "Removed group",
-            )],
-        )
-        .await
-        .unwrap();
-        assert_eq!(imported_row(&db, "trans_1").await.category_id, None);
-        assert!(
-            crate::categories::find(&db, "Removed group", None)
-                .await
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
     async fn import_respects_an_explicitly_cleared_merchant_default() {
         let db = test_db().await;
         let account = crate::accounts::create(&db, new_account_input("Everyday"))
@@ -1625,8 +1561,9 @@ mod tests {
             assert_eq!(imported_row(&db, external_id).await.category_id, None);
         }
     }
+    /// A person's rule beats a built-in one, and a label nothing maps stays uncategorised.
     #[tokio::test]
-    async fn mapping_fallbacks_run_after_rules_and_do_not_backfill_old_transactions() {
+    async fn a_persons_rule_runs_before_the_built_in_ones() {
         let db = test_db().await;
         let account = crate::accounts::create(&db, new_account_input("Everyday"))
             .await
@@ -1638,153 +1575,171 @@ mod tests {
         let rule = crate::rules::create(
             &db,
             serde_json::from_value(json!({
-                "name":"Specific coffee purchase", "expression":"description == 'Rule wins'",
-                "set_category_id":target.id, "priority":-100,"stop_on_match":true
+                "name": "Haircuts are an education", "priority": 0, "stop_on_match": true,
+                "expression": "contains(lower(external_data.category), 'haircut')",
+                "set_category_id": target.id
             }))
             .unwrap(),
         )
         .await
         .unwrap();
-        let mut first = enriched_row(
-            "mapping_rule",
-            "The Roastery",
-            "Cafes and restaurants",
-            "Lifestyle",
-        );
-        first.description = "Rule wins".into();
-        let mut second = enriched_row(
-            "mapping_fallback",
-            "A New Cafe",
-            "Cafes and restaurants",
-            "Lifestyle",
-        );
-        second.description = "Unmatched item".into();
-        let third = enriched_row(
-            "mapping_unknown",
-            "Unknown Shop",
-            "Unseen label",
-            "Unseen group",
-        );
-        import_transactions(&db, account.id, "NZD", "akahu#1", &[first, second, third])
+        let rows = [
+            enriched_row("mine", "A Barber", "Haircuts and treatments", "Appearance"),
+            enriched_row(
+                "built_in",
+                "A New Cafe",
+                "Cafes and restaurants",
+                "Lifestyle",
+            ),
+            enriched_row("unknown", "Unknown Shop", "Unseen label", "Unseen group"),
+        ];
+        import_transactions(&db, account.id, "NZD", "akahu#1", &rows)
             .await
             .unwrap();
-        let service = sure_app::rules::RuleService::new(std::sync::Arc::new(
-            crate::store::SqliteStore::new(db.clone()),
-        ));
-        service.categorize_new().await.unwrap();
-        let first = imported_row(&db, "mapping_rule").await;
-        let second = imported_row(&db, "mapping_fallback").await;
-        assert_eq!(first.category_id, Some(target.id));
-        assert_eq!(first.categorized_by_rule_id, Some(rule.id));
-        assert_ne!(second.category_id, None);
-        assert_ne!(second.category_id, Some(target.id));
-        assert_eq!(second.categorized_by_rule_id, None);
-        let mapping = crate::category_mappings::list(&db)
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|m| m.source_name == "Unseen label")
-            .unwrap();
-        crate::category_mappings::update(
-            &db,
-            mapping.id,
-            sure_core::SaveCategoryMapping {
-                source: mapping.source,
-                source_group: mapping.source_group,
-                source_name: mapping.source_name,
-                category_id: Some(target.id),
-            },
-        )
-        .await
-        .unwrap();
-        // No explicit rule is needed for mapping fallback to finish an import.
-        sqlx::query!("UPDATE rules SET enabled=0")
-            .execute(&db)
-            .await
-            .unwrap();
-        let next = enriched_row(
-            "mapping_future",
-            "Unknown Shop",
-            "Unseen label",
-            "Unseen group",
-        );
-        import_transactions(&db, account.id, "NZD", "akahu#1", &[next])
-            .await
-            .unwrap();
-        service.categorize_new().await.unwrap();
-        assert_eq!(
-            imported_row(&db, "mapping_future").await.category_id,
-            Some(target.id)
-        );
-        assert_eq!(imported_row(&db, "mapping_unknown").await.category_id, None);
-        assert_eq!(
-            imported_row(&db, "mapping_fallback").await.category_id,
-            second.category_id
-        );
-        // Clearing an existing result does not cause the old import's mapping to run again.
-        crate::transactions::bulk_update(
-            &db,
-            serde_json::from_value(json!({"ids":[second.id],"category_id":null})).unwrap(),
-        )
-        .await
-        .unwrap();
-        service.categorize_new().await.unwrap();
-        assert_eq!(
-            imported_row(&db, "mapping_fallback").await.category_id,
-            None
-        );
+        finish_import(&db).await;
+
+        let mine = imported_row(&db, "mine").await;
+        assert_eq!(mine.category_id, Some(target.id));
+        assert_eq!(mine.categorized_by_rule_id, Some(rule.id));
+        let built_in = imported_row(&db, "built_in").await;
+        assert_ne!(built_in.category_id, None);
+        assert_ne!(built_in.categorized_by_rule_id, Some(rule.id));
+        assert_eq!(imported_row(&db, "unknown").await.category_id, None);
     }
+
+    /// A row imported before `external_data` existed fills it in when its source sends it
+    /// again — and only then: once recorded it is never rewritten, and the row still counts
+    /// as skipped.
     #[tokio::test]
-    async fn a_concurrent_import_cannot_receive_fallbacks_before_its_rules() {
+    async fn a_refetch_fills_in_missing_external_data_once() {
         let db = test_db().await;
         let account = crate::accounts::create(&db, new_account_input("Everyday"))
             .await
             .unwrap();
-        let first = enriched_row(
-            "first_batch",
+        let mut bare = enriched_row("trans_1", "The Roastery", "Bakeries", "Food");
+        bare.external_data = None;
+        import_transactions(&db, account.id, "NZD", "akahu#1", &[bare])
+            .await
+            .unwrap();
+        assert_eq!(imported_row(&db, "trans_1").await.external_data, None);
+
+        let first = enriched_row("trans_1", "The Roastery", "Bakeries", "Food");
+        assert_eq!(
+            import_transactions(
+                &db,
+                account.id,
+                "NZD",
+                "akahu#1",
+                std::slice::from_ref(&first)
+            )
+            .await
+            .unwrap(),
+            (0, 1),
+        );
+        assert_eq!(
+            imported_row(&db, "trans_1").await.external_data,
+            first.external_data
+        );
+
+        let changed = enriched_row(
+            "trans_1",
             "The Roastery",
             "Cafes and restaurants",
             "Lifestyle",
         );
-        import_transactions(&db, account.id, "NZD", "akahu#1", &[first])
+        import_transactions(&db, account.id, "NZD", "akahu#1", &[changed])
             .await
             .unwrap();
-        let considered = vec![imported_row(&db, "first_batch").await.id];
-        let second = enriched_row(
-            "second_batch",
-            "Another Cafe",
-            "Cafes and restaurants",
-            "Lifestyle",
+        assert_eq!(
+            imported_row(&db, "trans_1").await.external_data,
+            first.external_data,
+            "recorded external data is not rewritten",
         );
-        import_transactions(&db, account.id, "NZD", "akahu#1", &[second])
+
+        // Another provider's row with the same external id is a different transaction.
+        let other = enriched_row("trans_1", "The Roastery", "Pharmacies", "Health");
+        import_transactions(&db, account.id, "NZD", "akahu#2", &[other])
             .await
             .unwrap();
-        crate::category_mappings::apply_pending(&db, &considered)
-            .await
-            .unwrap();
-        assert!(imported_row(&db, "first_batch").await.category_id.is_some());
-        assert_eq!(imported_row(&db, "second_batch").await.category_id, None);
-        let target = crate::categories::find(&db, "Education", None)
+        assert_eq!(
+            imported_row_from(&db, "akahu#1", "trans_1")
+                .await
+                .external_data,
+            first.external_data
+        );
+    }
+
+    /// The upgrade on a consolidated category tree: labels whose own category was folded into
+    /// a summary one share a single built-in rule pointing at it, which files them.
+    #[tokio::test]
+    async fn the_upgrade_groups_labels_by_their_consolidated_destination() {
+        let db = crate::connect("sqlite::memory:").await.unwrap();
+        let previous = sqlx::migrate::Migrator {
+            migrations: std::borrow::Cow::Owned(
+                crate::MIGRATOR
+                    .iter()
+                    .filter(|m| m.version < 58)
+                    .cloned()
+                    .collect(),
+            ),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        previous.run(&db).await.unwrap();
+        let lifestyle = crate::categories::find(&db, "Lifestyle", None)
             .await
             .unwrap()
             .unwrap();
-        crate::rules::create(
+        crate::categories::delete(&db, lifestyle.id).await.unwrap();
+        let eating_out = crate::categories::create(
             &db,
-            serde_json::from_value(json!({
-                "name":"Specific pending purchase", "expression":"description == 'Flat White'",
-                "set_category_id":target.id,"priority":-100,"stop_on_match":true
-            }))
-            .unwrap(),
+            sure_core::SaveCategory {
+                name: "Eating out".into(),
+                parent_id: None,
+                kind: CategoryKind::Expense,
+                color: None,
+                icon: None,
+                sort_order: 0,
+            },
         )
         .await
         .unwrap();
-        let service = sure_app::rules::RuleService::new(std::sync::Arc::new(
-            crate::store::SqliteStore::new(db.clone()),
-        ));
-        service.categorize_new().await.unwrap();
+        let before = crate::categories::list(&db).await.unwrap().len();
+        crate::migrate(&db).await.unwrap();
+        assert_eq!(crate::categories::list(&db).await.unwrap().len(), before);
+
+        let rules: Vec<_> = crate::rules::list(&db)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.set_category_id == Some(eating_out.id))
+            .collect();
+        assert_eq!(rules.len(), 1, "one rule per destination");
+        assert_eq!(rules[0].name, "Source category → Eating out");
+        for label in ["'cafes and restaurants'", "'fast food stores'"] {
+            assert!(rules[0].expression.contains(label), "{label}");
+        }
+
+        let account = crate::accounts::create(&db, new_account_input("Everyday"))
+            .await
+            .unwrap();
+        import_transactions(
+            &db,
+            account.id,
+            "NZD",
+            "akahu#1",
+            &[enriched_row(
+                "trans_1",
+                "A Burger Bar",
+                "Fast food stores",
+                "Lifestyle",
+            )],
+        )
+        .await
+        .unwrap();
+        finish_import(&db).await;
         assert_eq!(
-            imported_row(&db, "second_batch").await.category_id,
-            Some(target.id)
+            imported_row(&db, "trans_1").await.category_id,
+            Some(eating_out.id)
         );
     }
 }

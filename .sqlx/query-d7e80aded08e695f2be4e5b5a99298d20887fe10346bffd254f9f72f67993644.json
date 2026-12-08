@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO transactions\n              (account_id, posted_at, amount_minor, currency_code, description, category_id,\n               linked_transaction_id)\n           VALUES (?1,?2,?3,?4,?5,?6,?7)\n           RETURNING id AS \"id!\", account_id, posted_at, amount_minor, currency_code, description,\n                     merchant, merchant_id, notes, category_id, exclude_from_cashflow AS \"exclude_from_cashflow!: bool\",\n                     linked_transaction_id, counterparty_account_id,\n                     provider, external_id, categorized_by_rule_id,\n                     ownership, person_id, created_at, updated_at",
+  "query": "SELECT t.id AS \"id!\", t.account_id, t.posted_at, t.amount_minor, t.currency_code,\n                  cur.decimal_places, t.description, t.merchant, t.merchant_id, t.notes,\n                  t.category_id, t.exclude_from_cashflow AS \"exclude_from_cashflow!: bool\", t.categorized_by_rule_id,\n                  t.counterparty_account_id, t.external_data,\n                  a.name AS account_name, a.kind AS account_kind\n             FROM transactions t\n             JOIN accounts a ON a.id = t.account_id\n             JOIN currencies cur ON cur.code = t.currency_code",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,19 @@
         }
       },
       {
-        "name": "description",
+        "name": "decimal_places",
         "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "currencies",
+            "name": "decimal_places"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "merchant",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "merchant_id",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "notes",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "category_id",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "exclude_from_cashflow!: bool",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -125,52 +136,8 @@
         }
       },
       {
-        "name": "linked_transaction_id",
-        "ordinal": 11,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "linked_transaction_id"
-          }
-        }
-      },
-      {
-        "name": "counterparty_account_id",
-        "ordinal": 12,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "counterparty_account_id"
-          }
-        }
-      },
-      {
-        "name": "provider",
-        "ordinal": 13,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "provider"
-          }
-        }
-      },
-      {
-        "name": "external_id",
-        "ordinal": 14,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "external_id"
-          }
-        }
-      },
-      {
         "name": "categorized_by_rule_id",
-        "ordinal": 15,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -180,69 +147,66 @@
         }
       },
       {
-        "name": "ownership",
-        "ordinal": 16,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "transactions",
-            "name": "ownership"
-          }
-        }
-      },
-      {
-        "name": "person_id",
-        "ordinal": 17,
+        "name": "counterparty_account_id",
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "person_id"
+            "name": "counterparty_account_id"
           }
         }
       },
       {
-        "name": "created_at",
-        "ordinal": 18,
+        "name": "external_data",
+        "ordinal": 14,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "created_at"
+            "name": "external_data"
           }
         }
       },
       {
-        "name": "updated_at",
-        "ordinal": 19,
+        "name": "account_name",
+        "ordinal": 15,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "transactions",
-            "name": "updated_at"
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "account_kind",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "kind"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 7
+      "Right": 0
     },
     "nullable": [
-      null,
       false,
       false,
       false,
       false,
       false,
-      true,
-      true,
-      true,
-      true,
+      false,
       false,
       true,
       true,
       true,
       true,
+      false,
       true,
       true,
       true,
@@ -250,5 +214,5 @@
       false
     ]
   },
-  "hash": "65986b4282bcd84c524551e267409fc10c338f1f4c5c00c92ae456ddf82abf9c"
+  "hash": "d7e80aded08e695f2be4e5b5a99298d20887fe10346bffd254f9f72f67993644"
 }

@@ -173,7 +173,7 @@ pub fn parse_export(bytes: &[u8]) -> anyhow::Result<MyIrExport> {
             currency_code: Some("NZD".to_string()),
             description: row.description.clone(),
             merchant: None,
-            category: None,
+            external_data: None,
         });
     }
 
