@@ -240,6 +240,8 @@
           <strong>{formatMoney(Math.abs(cashIn - cashOut), currency)}</strong>
         </span>
       </div>
+      <!-- One month's row would only repeat the summary above it, figure for figure. -->
+      {#if sankey.months.length > 1}
       <table aria-label="Monthly cashflow">
         <thead><tr><th>Month</th><th>Cash in</th><th>Cash out</th><th>Left over / shortfall</th></tr></thead>
         <tbody>
@@ -255,6 +257,7 @@
           {/each}
         </tbody>
       </table>
+      {/if}
       {#if sankey.links.length}
       <Sankey
         nodes={sankey.nodes}
@@ -339,8 +342,12 @@
   .cards[data-stale="true"] { opacity: 1; }
   .cards[data-stale="true"] .card > :global(:not(.card-title)),
   .cards[data-stale="true"] .badge { opacity: 0.55; }
-  .cash-summary { display: flex; flex-wrap: wrap; gap: 16px 32px; margin-bottom: 16px; }
-  .cash-summary strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  /* Three figures on one line down to a small phone: the type shrinks with the card's width
+     (cqi), and each figure is never narrower than its own unbroken text, so the row wraps only
+     once even the smallest size cannot fit. */
+  .cash-summary { container-type: inline-size; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .cash-summary > span { flex: 1 0 auto; white-space: nowrap; font-size: clamp(11px, 3.6cqi, 14px); }
+  .cash-summary strong { display: block; font-size: clamp(13px, 4.6cqi, 20px); font-variant-numeric: tabular-nums; }
   table { width: 100%; margin-bottom: 20px; font-variant-numeric: tabular-nums; }
   th, td { text-align: right; }
   th:first-child, td:first-child { text-align: left; }
