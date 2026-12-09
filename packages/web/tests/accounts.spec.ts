@@ -136,3 +136,46 @@ test("excluding an account drops it out of the Net worth figure, but keeps it li
   await expect(row.getByText("not in net worth")).toHaveCount(0);
   await expect.poll(figure).toBe(before);
 });
+
+test("every account row keeps one shape on a small phone", async ({ page }) => {
+  // The row used to be a wrapping flex line, so whether the balance sat beside the name or
+  // dropped below it depended on how long the name was; a long name was cut to a few letters,
+  // a two-word badge broke across two lines, and the net-worth switch landed on the badges.
+  await page.setViewportSize({ width: 320, height: 874 });
+  await goto(page, "/settings/accounts");
+  const rows = await page.locator(".acct").evaluateAll((els) =>
+    els.map((row) => {
+      const box = (sel: string) => row.querySelector(sel)!.getBoundingClientRect();
+      const name = row.querySelector(".name")!;
+      const figures = box(".figures");
+      const tags = box(".tags");
+      const sw = box(".switch .track");
+      return {
+        name: name.textContent!.trim(),
+        nameCut: name.scrollWidth > name.clientWidth,
+        // The balance shares the name's line, at the right.
+        balanceBesideName: Math.abs(figures.top - box(".name").top) < 6,
+        wrappedBadges: [...row.querySelectorAll(".tags .badge")]
+          .filter((b) => b.getBoundingClientRect().height > 30)
+          .map((b) => b.textContent!.trim()),
+        switchOnTags: !(sw.top >= tags.bottom || sw.bottom <= tags.top),
+        // Drawn elements, not scrollWidth: on a touch screen a small button's invisible 44px
+        // hit area (`.btn-sm::after`) deliberately reaches a couple of pixels past it.
+        overflows: [...row.querySelectorAll("*")].some((el) => {
+          const b = el.getBoundingClientRect();
+          return b.width > 0 && b.right > row.getBoundingClientRect().right + 0.5;
+        }),
+      };
+    }),
+  );
+  expect(rows.length).toBeGreaterThan(5);
+  for (const r of rows) {
+    expect(r, r.name).toMatchObject({
+      nameCut: false,
+      balanceBesideName: true,
+      wrappedBadges: [],
+      switchOnTags: false,
+      overflows: false,
+    });
+  }
+});

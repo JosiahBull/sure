@@ -236,12 +236,9 @@
                 onclick={() => goToAccount(a.account_id)}
                 aria-label="View transactions for {a.name}"
               >
-                <div class="row" style="gap:8px;min-width:0">
-                  <span class="ell">{a.name}</span>
+                <span class="name ell">{a.name}</span>
+                <span class="tags">
                   <span class="badge">{kindLabel(a.kind)}</span>
-                  {#if a.excluded_from_net_worth}
-                    <span class="badge">not in net worth</span>
-                  {/if}
                   {#if full && people.list.length > 0}
                     {@const color = ownershipColor(full.ownership)}
                     {@const isPlaceholder =
@@ -256,33 +253,39 @@
                       {ownershipLabel(full.ownership)}
                     </span>
                   {/if}
-                </div>
+                  {#if a.excluded_from_net_worth}
+                    <span class="badge">not in net worth</span>
+                  {/if}
+                </span>
                 {#if inst || summary}
-                  <div class="small faint ell">
+                  <span class="small faint ell">
                     {[inst, summary].filter(Boolean).join(" · ")}
-                  </div>
+                  </span>
                 {/if}
               </button>
-              <div class="col" style="align-items:flex-end;gap:6px;flex:0 0 auto;margin-left:auto">
-                <span class="tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</span>
+              <div class="figures">
+                <span class="value tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</span>
                 {#if remaining !== null}
-                  <span class="small faint tabular">Remaining: {formatMoney(remaining, a.currency_code)}</span>
+                  <span class="small faint tabular">Remaining {formatMoney(remaining, a.currency_code)}</span>
                 {/if}
                 {#if paidOffPct !== null}
                   <span class="small faint tabular">{Math.round(paidOffPct)}% repaid</span>
                 {/if}
-                <div class="row" style="gap:6px">
-                  <!-- Stored as the exclusion, rendered as the inclusion: a switch that is on
-                       when the thing is off reads backwards. `checked` = counted. -->
-                  <label class="switch" title="Count this account toward net worth">
-                    <input
-                      type="checkbox"
-                      checked={!a.excluded_from_net_worth}
-                      onchange={() => toggleNetWorth(a.account_id, !a.excluded_from_net_worth)}
-                      aria-label="Count {a.name} toward net worth"
-                    />
-                    <span class="track"></span>
-                  </label>
+              </div>
+              <div class="actions">
+                <!-- Stored as the exclusion, rendered as the inclusion: a switch that is on
+                     when the thing is off reads backwards. `checked` = counted. -->
+                <label class="switch" title="Count this account toward net worth">
+                  <input
+                    type="checkbox"
+                    checked={!a.excluded_from_net_worth}
+                    onchange={() => toggleNetWorth(a.account_id, !a.excluded_from_net_worth)}
+                    aria-label="Count {a.name} toward net worth"
+                  />
+                  <span class="track"></span>
+                  <span class="switch-label" aria-hidden="true">Net worth</span>
+                </label>
+                <span class="buttons">
                   <button class="btn btn-sm" onclick={() => ((editing = editing === a.account_id ? null : a.account_id), (showAdd = false))}>
                     {editing === a.account_id ? "Close" : "Edit"}
                   </button>
@@ -303,7 +306,7 @@
                               : "Value"}
                   </button>
                   <button class="btn btn-sm btn-danger" aria-label="Delete {a.name}" onclick={() => askDelete(a.account_id)}>✕</button>
-                </div>
+                </span>
               </div>
             </div>
             {#if confirmDelete === a.account_id}
@@ -362,45 +365,114 @@
 {/if}
 
 <style>
+  /* One shape at every width, so a long name never decides where the balance goes: the name
+     and its balance share the first line (as a transaction and its amount do), what the
+     account is sits under the name, and the controls take a line of their own below. A wide
+     card has room to put the controls beside the balance instead. */
   .acct {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap; /* on narrow screens the value + actions drop below the name */
-    gap: 8px 10px;
-    padding: 11px 2px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main figures"
+      "actions actions";
+    align-items: start;
+    gap: 6px 12px;
+    padding: 12px 2px;
     border-bottom: 1px solid var(--border);
   }
   .acct:last-child {
     border-bottom: none;
   }
-  .col {
-    display: flex;
-    flex-direction: column;
-  }
   .acct-link {
     all: unset;
-    /* `all: unset` resets `display` too (it's not an inherited property), so re-declare
-       the flex-column layout `.col` would otherwise provide — relying on cascade order
-       between two same-specificity classes for this would be fragile. */
+    /* `all: unset` resets `display` too (it's not an inherited property), so re-declare it.
+       `align-items` is stated rather than left to `unset`'s initial `normal`, because in a
+       column flex box it is the *horizontal* axis: `center` here would centre the name inside
+       the button rather than doing what it looks like it does. */
+    grid-area: main;
     display: flex;
     flex-direction: column;
-    /* Stated rather than left to `unset`'s initial `normal`, because in a column flex box
-       `align-items` is the *horizontal* axis: anything that sets it to `center` here centres
-       the account's name and institution line inside the button rather than doing what it
-       looks like it does. */
     align-items: flex-start;
-    cursor: pointer;
+    gap: 4px;
     min-width: 0;
-    gap: 2px;
-    flex: 1 1 150px;
+    cursor: pointer;
     border-radius: var(--r);
   }
-  .acct-link:hover .ell:first-child {
+  .acct-link:hover .name {
     text-decoration: underline;
   }
   .acct-link:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .name {
+    max-width: 100%;
+    font-weight: 600;
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  /* A badge is one fact; breaking "Other liability" across two lines makes it two. */
+  .tags .badge {
+    white-space: nowrap;
+  }
+  .figures {
+    grid-area: figures;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .value {
+    font-weight: 600;
+  }
+  .actions {
+    grid-area: actions;
+    display: flex;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  @container main (min-width: 720px) {
+    .acct {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas: "main figures actions";
+      align-items: center;
+    }
+    /* Fixed, so the switches and buttons line up down a card however wide each balance is. */
+    .figures {
+      min-width: 10rem;
+    }
+    .actions {
+      width: 19.5rem;
+    }
+  }
+  /* The switch is a fact about the account, the buttons are things to do with it, so they sit
+     at opposite ends of the line rather than in one undifferentiated cluster. */
+  .buttons {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .switch-label {
+    font-size: 12px;
+  }
+  /* On the narrowest phones the label is what pushes [Holdings][✕] off the card. The switch
+     keeps its accessible name; the wrap is a last resort for a longer button label. */
+  @container main (max-width: 380px) {
+    .switch-label {
+      display: none;
+    }
+    .actions {
+      flex-wrap: wrap;
+    }
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
   }
   .ell {
     overflow: hidden;
