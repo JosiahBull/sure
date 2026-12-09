@@ -58,6 +58,8 @@
 
   function dismissGrantMenu(event: KeyboardEvent) {
     if (event.key === "Escape" && openGrantMenu !== null) {
+      // Claimed, so a sheet this panel sits in closes the menu rather than itself.
+      event.preventDefault();
       document.getElementById(`grant-actions-${accountId}-${openGrantMenu}`)?.focus();
       openGrantMenu = null;
     }

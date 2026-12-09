@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { type Page } from "@playwright/test";
 
-import { test, expect } from "./fixtures";
+import { test, expect, openAccount } from "./fixtures";
 
 /**
  * What a phone has to be able to do.
@@ -441,8 +441,12 @@ test.describe("installed on an iPhone's Home Screen", () => {
     await page.keyboard.press("Escape");
 
     await goto(page, "/settings/accounts");
-    await page.locator(".acct", { hasText: "Everyday" }).getByRole("button", { name: "Edit" }).click();
+    await (await openAccount(page, "Everyday")).getByRole("button", { name: "Edit details" }).click();
+    await expect(page.getByRole("dialog", { name: "Edit account" })).toBeVisible();
     expect(await smallFields(), "in the account editor").toEqual([]);
+    // Same URL, so the goto below doesn't reload, and the open sheet would cover the page.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     await goto(page, "/settings/accounts");
     await page.getByRole("button", { name: "+ Add account" }).click();

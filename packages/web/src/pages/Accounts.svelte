@@ -17,6 +17,9 @@
   import StudentLoanPanel from "../lib/StudentLoanPanel.svelte";
   import ImportPanel from "../lib/ImportPanel.svelte";
   import FxNotice from "../lib/FxNotice.svelte";
+  import Icon from "../lib/Icon.svelte";
+  import Sheet from "../lib/Sheet.svelte";
+  import SwipeRow from "../lib/SwipeRow.svelte";
   import { navigate } from "../lib/router.svelte";
   import { balances, refresh as refreshBalances } from "../lib/balances.svelte";
   import {
@@ -34,10 +37,77 @@
   let error = $state<string | null>(null);
   let loading = $state(true);
   let showAdd = $state(false);
+  // Which account each sheet is about. A row opens `detail` (the account's own menu); that menu,
+  // or a swipe on the row, opens one of the other three in its place.
+  let detail = $state<number | null>(null);
   let editing = $state<number | null>(null);
   let expanded = $state<number | null>(null);
   let confirmDelete = $state<number | null>(null);
   let delError = $state<string | null>(null);
+  let delBusy = $state(false);
+  let openSwipe = $state<number | null>(null);
+
+  type Row = NonNullable<typeof balances.data>["accounts"][number];
+  const rowById = $derived(new Map((balances.data?.accounts ?? []).map((a) => [a.account_id, a])));
+  const detailRow = $derived(detail === null ? null : (rowById.get(detail) ?? null));
+  const expandedRow = $derived(expanded === null ? null : (rowById.get(expanded) ?? null));
+  const deletingRow = $derived(confirmDelete === null ? null : (rowById.get(confirmDelete) ?? null));
+
+  /** What the account's own panel is called: the thing you go there to do. */
+  function panelLabel(a: Row): string | null {
+    switch (a.kind) {
+      case "brokerage":
+      case "shares_nz":
+      case "shares_us":
+      case "shares_private":
+        return "Holdings";
+      case "crypto":
+        return "Value";
+      case "student_loan":
+        return "Import";
+      default:
+        if (takesBankCsv(a.kind)) return "Import";
+        return a.class === "asset" ? "Equity" : "Value";
+    }
+  }
+
+  /** The muted line under an account's name: what it is, whose it is, where it is. */
+  function subtitle(a: Row): string {
+    const full = byId.get(a.account_id);
+    const parts = [kindLabel(a.kind)];
+    if (full && people.list.length > 0) parts.push(ownershipLabel(full.ownership));
+    const inst = showsInstitution(a.kind) ? full?.institution : null;
+    if (inst) parts.push(inst);
+    const summary = metaSummary(a.kind, full?.metadata);
+    if (summary) parts.push(summary);
+    // The metadata summary can restate the type ("Savings · … · Savings"); say each thing once.
+    const seen = new Set<string>();
+    return parts
+      .flatMap((p) => p.split(" · "))
+      .filter((p) => {
+        const k = p.trim().toLowerCase();
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .join(" · ");
+  }
+
+  function openDetail(id: number) {
+    openSwipe = null;
+    delError = null;
+    detail = id;
+  }
+  function openEdit(id: number) {
+    openSwipe = null;
+    detail = null;
+    showAdd = false;
+    editing = id;
+  }
+  function openPanel(id: number) {
+    detail = null;
+    expanded = id;
+  }
 
   const CLASSES = [
     { key: "cash", label: "Cash" },
@@ -47,6 +117,7 @@
   ];
 
   const byId = $derived(new Map(accounts.map((a) => [a.id, a])));
+  const editingAccount = $derived(editing === null ? null : (byId.get(editing) ?? null));
 
   async function load() {
     loading = true;
@@ -109,13 +180,11 @@
   }
 
   function askDelete(id: number) {
+    openSwipe = null;
+    detail = null;
+    editing = null;
+    delError = null;
     confirmDelete = id;
-    delError = null;
-    editing = null; // don't show the edit form and the confirmation at once
-  }
-  function cancelDelete() {
-    confirmDelete = null;
-    delError = null;
   }
   // Restate nothing: this is its own endpoint precisely so a single switch doesn't have to
   // re-send (and re-validate) a whole account. Reload rather than patch local state, so the
@@ -133,7 +202,9 @@
   }
   async function del(id: number) {
     delError = null;
+    delBusy = true;
     const { error: e } = await api.DELETE("/api/accounts/{id}", { params: { path: { id } } });
+    delBusy = false;
     if (e) {
       // e.g. 409 when debts are still secured against this asset — keep the panel open.
       delError = (e as { error?: { message?: string } }).error?.message ?? "Couldn't delete this account.";
@@ -222,139 +293,58 @@
     {#each CLASSES as cls}
       {@const list = inClass(cls.key)}
       {#if list.length}
-        <section class="card">
+        <section class="card acct-card">
           <h2>{cls.label}</h2>
-          {#each list as a (a.account_id)}
-            {@const full = byId.get(a.account_id)}
-            {@const summary = metaSummary(a.kind, full?.metadata)}
-            {@const inst = showsInstitution(a.kind) ? full?.institution : null}
-            {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
-            {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
-            <div class="acct">
-              <button
-                class="acct-link"
-                onclick={() => goToAccount(a.account_id)}
-                aria-label="View transactions for {a.name}"
+          <div class="acct-list">
+            {#each list as a (a.account_id)}
+              {@const full = byId.get(a.account_id)}
+              {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
+              {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
+              {@const isPlaceholder =
+                full?.ownership.kind === "person" && placeholderIds.has(full.ownership.person_id)}
+              {@const ownerColor = full && people.list.length > 0 && !isPlaceholder ? ownershipColor(full.ownership) : null}
+              {@const money = formatMoney(a.value_minor, a.currency_code)}
+              <SwipeRow
+                open={openSwipe === a.account_id}
+                onopen={() => (openSwipe = a.account_id)}
+                onclose={() => {
+                  if (openSwipe === a.account_id) openSwipe = null;
+                }}
+                onfull={() => askDelete(a.account_id)}
               >
-                <span class="name ell">{a.name}</span>
-                <span class="tags">
-                  <span class="badge">{kindLabel(a.kind)}</span>
-                  {#if full && people.list.length > 0}
-                    {@const color = ownershipColor(full.ownership)}
-                    {@const isPlaceholder =
-                      full.ownership.kind === "person" && placeholderIds.has(full.ownership.person_id)}
-                    <span
-                      class="badge owner"
-                      class:placeholder={isPlaceholder}
-                      style={color && !isPlaceholder
-                        ? `border-color:${color};color:${color}`
-                        : undefined}
-                    >
-                      {ownershipLabel(full.ownership)}
+                {#snippet actions()}
+                  <button type="button" class="sw-edit" onclick={() => openEdit(a.account_id)}>Edit</button>
+                  <button type="button" class="sw-del" onclick={() => askDelete(a.account_id)}>Delete</button>
+                {/snippet}
+                <div class="acct" class:excluded={a.excluded_from_net_worth}>
+                  <button
+                    type="button"
+                    class="acct-tap"
+                    aria-label="{a.name}, {money}"
+                    aria-haspopup="dialog"
+                    onclick={() => openDetail(a.account_id)}
+                  >
+                    <span class="l1">
+                      <span class="name ell">{a.name}</span>
+                      <span class="value tabular" class:neg={a.value_minor < 0}>{money}</span>
                     </span>
-                  {/if}
-                  {#if a.excluded_from_net_worth}
-                    <span class="badge">not in net worth</span>
-                  {/if}
-                </span>
-                {#if inst || summary}
-                  <span class="small faint ell">
-                    {[inst, summary].filter(Boolean).join(" · ")}
-                  </span>
-                {/if}
-              </button>
-              <div class="figures">
-                <span class="value tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</span>
-                {#if remaining !== null}
-                  <span class="small faint tabular">Remaining {formatMoney(remaining, a.currency_code)}</span>
-                {/if}
-                {#if paidOffPct !== null}
-                  <span class="small faint tabular">{Math.round(paidOffPct)}% repaid</span>
-                {/if}
-              </div>
-              <div class="actions">
-                <!-- Stored as the exclusion, rendered as the inclusion: a switch that is on
-                     when the thing is off reads backwards. `checked` = counted. -->
-                <label class="switch" title="Count this account toward net worth">
-                  <input
-                    type="checkbox"
-                    checked={!a.excluded_from_net_worth}
-                    onchange={() => toggleNetWorth(a.account_id, !a.excluded_from_net_worth)}
-                    aria-label="Count {a.name} toward net worth"
-                  />
-                  <span class="track"></span>
-                  <span class="switch-label" aria-hidden="true">Net worth</span>
-                </label>
-                <span class="buttons">
-                  <button class="btn btn-sm" onclick={() => ((editing = editing === a.account_id ? null : a.account_id), (showAdd = false))}>
-                    {editing === a.account_id ? "Close" : "Edit"}
+                    <span class="l2">
+                      {#if ownerColor}<span class="dot" style="--c:{ownerColor}" aria-hidden="true"></span>{/if}
+                      <span class="sub ell">{subtitle(a)}</span>
+                      {#if a.excluded_from_net_worth}
+                        <span class="flag">not in net worth</span>
+                      {:else if paidOffPct !== null}
+                        <span class="flag tabular">{Math.round(paidOffPct)}% repaid</span>
+                      {:else if remaining !== null}
+                        <span class="flag tabular">{formatMoney(remaining, a.currency_code)} left</span>
+                      {/if}
+                    </span>
                   </button>
-                  <button class="btn btn-sm" onclick={() => (expanded = expanded === a.account_id ? null : a.account_id)}>
-                    {expanded === a.account_id
-                      ? "Hide"
-                      : a.kind === "brokerage" ||
-                          a.kind === "shares_nz" ||
-                          a.kind === "shares_us" ||
-                          a.kind === "shares_private"
-                        ? "Holdings"
-                        : a.kind === "crypto"
-                          ? "Value"
-                          : a.kind === "student_loan" || takesBankCsv(a.kind)
-                            ? "Import"
-                            : a.class === "asset"
-                              ? "Equity"
-                              : "Value"}
-                  </button>
-                  <button class="btn btn-sm btn-danger" aria-label="Delete {a.name}" onclick={() => askDelete(a.account_id)}>✕</button>
-                </span>
-              </div>
-            </div>
-            {#if confirmDelete === a.account_id}
-              <div class="confirm">
-                <div class="small">Delete <strong>{a.name}</strong> and its transactions? This can't be undone.</div>
-                {#if delError}<div class="error-banner" style="margin-top:8px">{delError}</div>{/if}
-                <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px">
-                  <button class="btn btn-sm" onclick={cancelDelete}>Cancel</button>
-                  <button class="btn btn-sm btn-danger" onclick={() => del(a.account_id)}>Delete</button>
+                  <span class="chev" aria-hidden="true"><Icon name="chevron-right" size={18} /></span>
                 </div>
-              </div>
-            {/if}
-            {#if editing === a.account_id && full}
-              <AccountForm account={full} {currencies} {accounts} onsave={saved} oncancel={() => (editing = null)} />
-            {/if}
-            {#if expanded === a.account_id}
-              {#if a.kind === "brokerage"}
-                <BrokeragePanel accountId={a.account_id} onchange={load} />
-              {:else if a.kind === "shares_nz" || a.kind === "shares_us"}
-                <!-- A single listed holding is the same units × price model as a platform, with
-                     one ticker in it: the lots ledger carries the quantity and the price feed
-                     (which already polls this account's ticker) carries the price. It gets no
-                     importer, because there is no platform export to import — trades are typed
-                     in under Activity. -->
-                <BrokeragePanel accountId={a.account_id} importable={false} onchange={load} />
-              {:else if a.kind === "shares_private"}
-                <EquityPanel accountId={a.account_id} onchange={load} />
-              {:else if a.kind === "student_loan"}
-                <StudentLoanPanel accountId={a.account_id} onchange={load} />
-              {:else if takesBankCsv(a.kind)}
-                <ImportPanel accountId={a.account_id} currency={a.currency_code} onchange={load} />
-              {:else if a.class === "asset"}
-                <PropertyPanel accountId={a.account_id} onchange={load} />
-              {/if}
-              {#if a.class !== "asset" &&
-                a.kind !== "brokerage" &&
-                a.kind !== "shares_private" &&
-                a.kind !== "shares_nz" &&
-                a.kind !== "shares_us"}
-                <ValuationPanel
-                  accountId={a.account_id}
-                  accountClass={a.class}
-                  currency={a.currency_code}
-                  onchange={load}
-                />
-              {/if}
-            {/if}
-          {/each}
+              </SwipeRow>
+            {/each}
+          </div>
         </section>
       {/if}
     {/each}
@@ -364,130 +354,341 @@
   </div>
 {/if}
 
+<!-- The account's own menu, as a settings app would show it: one switch for the one fact you
+     can flip in place, and a line for each thing that has a screen of its own. -->
+<Sheet
+  open={detailRow !== null}
+  title={detailRow?.name ?? "Account"}
+  onclose={() => (detail = null)}
+>
+  {#if detailRow}
+    {@const a = detailRow}
+    {@const full = byId.get(a.account_id)}
+    {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
+    {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
+    {@const label = panelLabel(a)}
+    <div class="d-head">
+      <div class="d-value tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</div>
+      <div class="small muted">{subtitle(a)}</div>
+      {#if paidOffPct !== null || remaining !== null}
+        <div class="small faint tabular">
+          {[
+            paidOffPct !== null ? `${Math.round(paidOffPct)}% repaid` : null,
+            remaining !== null ? `${formatMoney(remaining, a.currency_code)} remaining` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </div>
+      {/if}
+    </div>
+    {#if delError}<div class="error-banner" style="margin-bottom:12px">{delError}</div>{/if}
+    <ul class="menu-list">
+      <li>
+        <!-- Stored as the exclusion, rendered as the inclusion: a switch that is on when the
+             thing is off reads backwards. `checked` = counted. -->
+        <label class="menu-switch">
+          <span>Count toward net worth</span>
+          <span class="switch">
+            <input
+              type="checkbox"
+              checked={!a.excluded_from_net_worth}
+              onchange={() => toggleNetWorth(a.account_id, !a.excluded_from_net_worth)}
+              aria-label="Count {a.name} toward net worth"
+            />
+            <span class="track"></span>
+          </span>
+        </label>
+      </li>
+    </ul>
+    <ul class="menu-list">
+      <li>
+        <button type="button" onclick={() => goToAccount(a.account_id)}>
+          <span class="grow">Transactions</span><Icon name="chevron-right" size={18} />
+        </button>
+      </li>
+      {#if label}
+        <li>
+          <button type="button" onclick={() => openPanel(a.account_id)}>
+            <span class="grow">{label}</span><Icon name="chevron-right" size={18} />
+          </button>
+        </li>
+      {/if}
+      <li>
+        <button type="button" onclick={() => openEdit(a.account_id)}>
+          <span class="grow">Edit details</span><Icon name="chevron-right" size={18} />
+        </button>
+      </li>
+    </ul>
+    <ul class="menu-list">
+      <li>
+        <button type="button" class="danger" onclick={() => askDelete(a.account_id)}>Delete account</button>
+      </li>
+    </ul>
+  {/if}
+</Sheet>
+
+<Sheet
+  open={editingAccount !== null}
+  title="Edit account"
+  closeLabel="Cancel"
+  onclose={() => (editing = null)}
+>
+  {#if editingAccount}
+    <div class="sheet-main">
+      <AccountForm account={editingAccount} {currencies} {accounts} onsave={saved} oncancel={() => (editing = null)} />
+    </div>
+  {/if}
+</Sheet>
+
+<Sheet
+  open={expandedRow !== null}
+  title={expandedRow ? `${expandedRow.name} · ${panelLabel(expandedRow)}` : ""}
+  onclose={() => (expanded = null)}
+>
+  {#if expandedRow}
+    {@const a = expandedRow}
+    <div class="sheet-main">
+      {#if a.kind === "brokerage"}
+        <BrokeragePanel accountId={a.account_id} onchange={load} />
+      {:else if a.kind === "shares_nz" || a.kind === "shares_us"}
+        <!-- A single listed holding is the same units × price model as a platform, with one
+             ticker in it: the lots ledger carries the quantity and the price feed (which already
+             polls this account's ticker) carries the price. It gets no importer, because there is
+             no platform export to import — trades are typed in under Activity. -->
+        <BrokeragePanel accountId={a.account_id} importable={false} onchange={load} />
+      {:else if a.kind === "shares_private"}
+        <EquityPanel accountId={a.account_id} onchange={load} />
+      {:else if a.kind === "student_loan"}
+        <StudentLoanPanel accountId={a.account_id} onchange={load} />
+      {:else if takesBankCsv(a.kind)}
+        <ImportPanel accountId={a.account_id} currency={a.currency_code} onchange={load} />
+      {:else if a.class === "asset"}
+        <PropertyPanel accountId={a.account_id} onchange={load} />
+      {/if}
+      {#if a.class !== "asset" &&
+        a.kind !== "brokerage" &&
+        a.kind !== "shares_private" &&
+        a.kind !== "shares_nz" &&
+        a.kind !== "shares_us"}
+        <ValuationPanel accountId={a.account_id} accountClass={a.class} currency={a.currency_code} onchange={load} />
+      {/if}
+    </div>
+  {/if}
+</Sheet>
+
+<Sheet
+  open={deletingRow !== null}
+  title="Delete account?"
+  closeLabel="Cancel"
+  onclose={() => ((confirmDelete = null), (delError = null))}
+>
+  {#if deletingRow}
+    <p class="d-warn">
+      <strong>{deletingRow.name}</strong> and its transactions will be removed permanently.
+    </p>
+    {#if delError}<div class="error-banner">{delError}</div>{/if}
+  {/if}
+  {#snippet footer()}
+    <button
+      type="button"
+      class="btn btn-danger btn-block"
+      disabled={delBusy}
+      onclick={() => confirmDelete !== null && del(confirmDelete)}
+    >
+      {delBusy ? "Deleting…" : "Delete"}
+    </button>
+  {/snippet}
+</Sheet>
+
 <style>
-  /* One shape at every width, so a long name never decides where the balance goes: the name
-     and its balance share the first line (as a transaction and its amount do), what the
-     account is sits under the name, and the controls take a line of their own below. A wide
-     card has room to put the controls beside the balance instead. */
+  /* An iOS-style list: each account is one tappable cell — name and balance, then a muted line
+     saying what it is — and everything you can do to it is one tap (or one swipe) further in.
+     The rhythm is the transaction list's, so the two pages read as one app. */
+  .acct-card {
+    padding-bottom: 6px;
+  }
+  .acct-list {
+    margin: 0 calc(-1 * var(--card-pad, 18px));
+  }
   .acct {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "main figures"
-      "actions actions";
-    align-items: start;
-    gap: 6px 12px;
-    padding: 12px 2px;
-    border-bottom: 1px solid var(--border);
-  }
-  .acct:last-child {
-    border-bottom: none;
-  }
-  .acct-link {
-    all: unset;
-    /* `all: unset` resets `display` too (it's not an inherited property), so re-declare it.
-       `align-items` is stated rather than left to `unset`'s initial `normal`, because in a
-       column flex box it is the *horizontal* axis: `center` here would centre the name inside
-       the button rather than doing what it looks like it does. */
-    grid-area: main;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    min-width: 0;
-    cursor: pointer;
-    border-radius: var(--r);
-  }
-  .acct-link:hover .name {
-    text-decoration: underline;
-  }
-  .acct-link:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .name {
-    max-width: 100%;
-    font-weight: 600;
-  }
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 6px;
-  }
-  /* A badge is one fact; breaking "Other liability" across two lines makes it two. */
-  .tags .badge {
-    white-space: nowrap;
-  }
-  .figures {
-    grid-area: figures;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-    text-align: right;
-    white-space: nowrap;
-  }
-  .value {
-    font-weight: 600;
-  }
-  .actions {
-    grid-area: actions;
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 6px 12px;
+    background: var(--surface);
   }
-  @container main (min-width: 720px) {
-    .acct {
-      grid-template-columns: minmax(0, 1fr) auto auto;
-      grid-template-areas: "main figures actions";
-      align-items: center;
-    }
-    /* Fixed, so the switches and buttons line up down a card however wide each balance is. */
-    .figures {
-      min-width: 10rem;
-    }
-    .actions {
-      width: 19.5rem;
-    }
+  /* The hairline is inset to where the text starts, as iOS draws it, and the last row has none. */
+  .acct::after {
+    content: "";
+    position: absolute;
+    left: var(--card-pad, 18px);
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--border);
   }
-  /* The switch is a fact about the account, the buttons are things to do with it, so they sit
-     at opposite ends of the line rather than in one undifferentiated cluster. */
-  .buttons {
-    display: flex;
-    gap: 6px;
-    margin-left: auto;
+  :global(.acct-list > .swipe:last-child .acct::after) {
+    display: none;
   }
-  .switch-label {
-    font-size: 12px;
-  }
-  /* On the narrowest phones the label is what pushes [Holdings][✕] off the card. The switch
-     keeps its accessible name; the wrap is a last resort for a longer button label. */
-  @container main (max-width: 380px) {
-    .switch-label {
-      display: none;
-    }
-    .actions {
-      flex-wrap: wrap;
-    }
-  }
-  .col {
+  .acct-tap {
+    all: unset;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 58px;
     display: flex;
     flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 9px 4px 9px var(--card-pad, 18px);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
-  .ell {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .acct:has(.acct-tap:active) {
+    background: var(--hover);
   }
-  .owner {
-    border: 1px solid var(--border);
-    background: transparent;
+  /* Only where there is a pointer to hover with: on a phone `:hover` sticks to the last row
+     tapped, long after the sheet it opened has closed. */
+  @media (hover: hover) {
+    .acct:hover {
+      background: var(--hover);
+    }
   }
-  /* The one badge that's a to-do rather than a fact — it reads as a gap, not a label. */
-  .owner.placeholder {
-    border-style: dashed;
+  .acct-tap:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .l1,
+  .l2 {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+  }
+  .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 550;
+  }
+  .value {
+    flex: none;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .l2 {
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
     color: var(--text-muted);
   }
+  .sub {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* The owner is a colour and a word, like a transaction's category: the dot carries the
+     colour, the word stays legible in the text colour. */
+  .dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .flag {
+    flex: none;
+    font-size: 12px;
+    color: var(--text-faint);
+  }
+  .excluded .value {
+    color: var(--text-muted);
+  }
+  .chev {
+    flex: none;
+    display: flex;
+    padding: 0 calc(var(--card-pad, 18px) - 6px) 0 4px;
+    color: var(--text-faint);
+  }
+
+  /* ---- Sheets ---------------------------------------------------------------------------- */
+  .d-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    margin: 2px 0 16px;
+    text-align: center;
+  }
+  .d-value {
+    font-size: 26px;
+    font-weight: 680;
+    letter-spacing: -0.02em;
+  }
+  .d-warn {
+    margin: 4px 0 8px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .menu-list {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+  .menu-list li + li {
+    border-top: 1px solid var(--border);
+  }
+  .menu-list button,
+  .menu-switch {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 50px;
+    padding: 0 16px;
+    font-size: 16px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .menu-list button :global(svg) {
+    color: var(--text-faint);
+  }
+  .menu-list button:active {
+    background: var(--hover);
+  }
+  .menu-list button:focus-visible,
+  .menu-switch:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .menu-list .danger {
+    justify-content: center;
+    color: var(--negative);
+  }
+  .menu-switch {
+    justify-content: space-between;
+  }
+  /* A sheet is moved to <body>, out of the page's `main` size container, and these panels lay
+     themselves out with `@container main` queries. Without one of their own they would size to
+     nothing and take their widest layout inside a phone-width sheet. */
+  .sheet-main {
+    container: main / inline-size;
+  }
+  .btn-block {
+    width: 100%;
+    justify-content: center;
+  }
+  :global(.swipe) .sw-edit {
+    background: color-mix(in srgb, var(--text) 42%, var(--bg));
+  }
+  :global(.swipe) .sw-del {
+    background: var(--negative);
+  }
+
   .attribute-banner {
     display: flex;
     align-items: center;
@@ -499,21 +700,13 @@
     border-radius: var(--r);
     background: color-mix(in srgb, var(--accent) 6%, transparent);
   }
-  .confirm {
-    margin: 2px 2px 12px;
-    padding: 12px;
-    border: 1px solid color-mix(in srgb, var(--negative) 32%, var(--border));
-    border-radius: var(--r);
-    background: color-mix(in srgb, var(--negative) 6%, transparent);
+  .col {
+    display: flex;
+    flex-direction: column;
   }
-  /* The account name is a link into that account's transactions, and the row's own buttons
-     sit beside it — a 46px row whose link only occupies the text is a miss waiting to happen.
-     `justify-content`, not `align-items`: this is a column flex box, so the main axis is the
-     vertical one and `align-items` would centre the name horizontally instead. */
-  @media (pointer: coarse) {
-    .acct-link {
-      min-height: 44px;
-      justify-content: center;
-    }
+  .ell {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

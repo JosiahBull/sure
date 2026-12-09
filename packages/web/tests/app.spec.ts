@@ -1,7 +1,7 @@
 import { type Page } from "@playwright/test";
 
 import { DEMO_WHEN, MTD_START } from "./demo-date";
-import { test, expect } from "./fixtures";
+import { test, expect, openAccountPanel } from "./fixtures";
 
 async function goto(page: Page, route: string) {
   await page.goto(`/#${route}`);
@@ -145,15 +145,22 @@ test("accounts show share vesting and property paid-off %", async ({ page }) => 
   // holding is now the same units x price model as a brokerage — grants are the quantity
   // ledger, the mark is the price ledger — so it opens the same panel under the same label.
   // "Equity" is left to the asset accounts below, where it still means value minus secured debt.
-  await page.locator(".acct", { hasText: "Startco Options" }).getByRole("button", { name: "Holdings" }).click();
+  const holdings = await openAccountPanel(page, "Startco Options", "Holdings");
   // Anchored on the "n of m vested" caption rather than a bare /vested/: the panel also draws an
   // "unvested" swatch in its legend, which a substring match ties with.
-  await expect(page.getByText(/of [\d,]+ vested/)).toBeVisible();
+  await expect(holdings.getByText(/of [\d,]+ vested/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(holdings).toHaveCount(0);
 
-  // Property equity: value − secured loans => paid-off %. Expanding this collapses the
-  // shares panel, so the screenshot captures the property view.
-  await page.locator(".acct", { hasText: "Family Home" }).getByRole("button", { name: "Equity" }).click();
-  await expect(page.getByText(/paid off/)).toBeVisible();
+  // Property equity: value − secured loans => paid-off %.
+  const equity = await openAccountPanel(page, "Family Home", "Equity");
+  await expect(equity.getByText(/paid off/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(equity).toHaveCount(0);
+
+  // The list itself, which is all the page shows until a row is tapped. Closing the sheet hands
+  // focus back to the row that opened it; that ring is correct, but not what this pins.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect(page).toHaveScreenshot("accounts.png", { fullPage: true });
 });
 

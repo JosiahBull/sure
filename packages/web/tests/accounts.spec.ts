@@ -1,6 +1,6 @@
 import { type Page } from "@playwright/test";
 
-import { test, expect } from "./fixtures";
+import { test, expect, openAccount } from "./fixtures";
 
 async function goto(page: Page, route: string) {
   await page.goto(`/#${route}`);
@@ -12,22 +12,25 @@ async function goto(page: Page, route: string) {
 
 test("deleting an account asks for confirmation first, and Cancel keeps it", async ({ page }) => {
   await goto(page, "/settings/accounts");
-  const row = page.locator(".acct", { hasText: "Sharesies (US)" });
-  await row.getByRole("button", { name: "Delete Sharesies (US)" }).click();
+  const sheet = await openAccount(page, "Sharesies (US)");
+  await sheet.getByRole("button", { name: "Delete account" }).click();
 
-  await expect(page.getByText(/This can't be undone/)).toBeVisible(); // confirmation, not an instant delete
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByText(/This can't be undone/)).toHaveCount(0);
+  // A confirmation, not an instant delete.
+  const confirm = page.getByRole("dialog", { name: "Delete account?" });
+  await expect(confirm).toContainText("will be removed permanently");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
   await expect(page.locator(".acct", { hasText: "Sharesies (US)" })).toBeVisible();
 });
 
 test("an asset with secured debts is blocked from deletion, naming the debts", async ({ page }) => {
   await goto(page, "/settings/accounts");
-  const row = page.locator(".acct", { hasText: "Family Home" });
-  await row.getByRole("button", { name: "Delete Family Home" }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const sheet = await openAccount(page, "Family Home");
+  await sheet.getByRole("button", { name: "Delete account" }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete account?" });
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
 
-  const banner = page.locator(".confirm .error-banner");
+  const banner = confirm.locator(".error-banner");
   await expect(banner).toContainText("Unlink or delete the debt secured against this account first");
   await expect(banner).toContainText("Home Loan"); // the secured debt is named
   await expect(page.locator(".acct", { hasText: "Family Home" })).toBeVisible();
@@ -39,20 +42,20 @@ test("Institution shows for banks but not shares (which use a broker)", async ({
   // does, see `offersInstitution` — but it isn't identifying for a share holding (the broker
   // is), so it's tucked inside the collapsed "Additional details" disclosure rather than left
   // out of the form entirely.
-  await page.locator(".acct", { hasText: "Sharesies (US)" }).getByRole("button", { name: "Edit" }).click();
-  await expect(page.getByLabel("Broker / platform")).toBeVisible();
-  await expect(page.getByLabel("Institution", { exact: true })).not.toBeVisible();
+  await (await openAccount(page, "Sharesies (US)")).getByRole("button", { name: "Edit details" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit account" });
+  await expect(editor.getByLabel("Broker / platform")).toBeVisible();
+  await expect(editor.getByLabel("Institution", { exact: true })).not.toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
   // Bank: Institution is prominent, in the main row.
-  await page.locator(".acct", { hasText: "Everyday" }).getByRole("button", { name: "Edit" }).click();
-  await expect(page.getByLabel("Institution", { exact: true })).toBeVisible();
+  await (await openAccount(page, "Everyday")).getByRole("button", { name: "Edit details" }).click();
+  await expect(editor.getByLabel("Institution", { exact: true })).toBeVisible();
 });
 
-test("clicking an account jumps to its filtered transactions", async ({ page }) => {
+test("an account's Transactions line jumps to its filtered transactions", async ({ page }) => {
   await goto(page, "/settings/accounts");
-  await page
-    .locator(".acct", { hasText: "Everyday" })
-    .getByRole("button", { name: "View transactions for Everyday" })
-    .click();
+  await (await openAccount(page, "Everyday")).getByRole("button", { name: "Transactions" }).click();
 
   // Not anchored at the account: the period is written into the URL too, and an account
   // deep-link is exactly the case that widens it — "show me this account" means all of it, not
@@ -84,15 +87,21 @@ test("clicking an account jumps to its filtered transactions", async ({ page }) 
   expect([...distinctAccounts]).toEqual(["Everyday"]);
 });
 
-test("Edit and Delete on an account row don't trigger the transactions jump", async ({ page }) => {
+test("tapping an account opens its menu in place, and Edit and Delete stay on the page", async ({
+  page,
+}) => {
   await goto(page, "/settings/accounts");
-  await page.locator(".acct", { hasText: "Everyday" }).getByRole("button", { name: "Edit" }).click();
+  const sheet = await openAccount(page, "Everyday");
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
-  await page.locator(".acct", { hasText: "Everyday" }).getByRole("button", { name: "Close" }).click();
+  await sheet.getByRole("button", { name: "Edit details" }).click();
+  await expect(page.getByRole("dialog", { name: "Edit account" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/accounts$/);
+  await page.keyboard.press("Escape");
 
-  await page.locator(".acct", { hasText: "Everyday" }).getByRole("button", { name: "Delete Everyday" }).click();
+  await (await openAccount(page, "Everyday")).getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByRole("dialog", { name: "Delete account?" })).toBeVisible();
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Delete account?" }).getByRole("button", { name: "Cancel" }).click();
 });
 
 /**
@@ -112,10 +121,11 @@ test("excluding an account drops it out of the Net worth figure, but keeps it li
 
   const row = page.locator(".acct", { hasText: "Family Home" });
   const before = await figure();
+  const sheet = await openAccount(page, "Family Home");
   // The input is `opacity: 0` behind its track, so click the label — which is what a person
   // does anyway. Assertions still read the checkbox, since that is the state that matters.
-  const toggle = row.getByRole("checkbox", { name: "Count Family Home toward net worth" });
-  const label = row.locator("label.switch");
+  const toggle = sheet.getByRole("checkbox", { name: "Count Family Home toward net worth" });
+  const label = sheet.locator("label.menu-switch");
   await expect(toggle).toBeChecked();
 
   await label.click();
@@ -137,45 +147,57 @@ test("excluding an account drops it out of the Net worth figure, but keeps it li
   await expect.poll(figure).toBe(before);
 });
 
-test("every account row keeps one shape on a small phone", async ({ page }) => {
-  // The row used to be a wrapping flex line, so whether the balance sat beside the name or
-  // dropped below it depended on how long the name was; a long name was cut to a few letters,
-  // a two-word badge broke across two lines, and the net-worth switch landed on the badges.
+test("the account list is a plain list: each row is one tap target and fits a small phone", async ({
+  page,
+}) => {
+  // It used to carry a switch and three buttons per row, laid out as a wrapping flex line, so a
+  // long name decided where the balance went and the switch could land on the badges.
   await page.setViewportSize({ width: 320, height: 874 });
   await goto(page, "/settings/accounts");
   const rows = await page.locator(".acct").evaluateAll((els) =>
     els.map((row) => {
-      const box = (sel: string) => row.querySelector(sel)!.getBoundingClientRect();
+      const right = row.getBoundingClientRect().right;
       const name = row.querySelector(".name")!;
-      const figures = box(".figures");
-      const tags = box(".tags");
-      const sw = box(".switch .track");
       return {
         name: name.textContent!.trim(),
+        // The row's own tap target, and nothing else to hit inside it.
+        controls: row.querySelectorAll("button, input, select, a").length,
+        balanceBesideName:
+          Math.abs(row.querySelector(".value")!.getBoundingClientRect().top - name.getBoundingClientRect().top) < 4,
         nameCut: name.scrollWidth > name.clientWidth,
-        // The balance shares the name's line, at the right.
-        balanceBesideName: Math.abs(figures.top - box(".name").top) < 6,
-        wrappedBadges: [...row.querySelectorAll(".tags .badge")]
-          .filter((b) => b.getBoundingClientRect().height > 30)
-          .map((b) => b.textContent!.trim()),
-        switchOnTags: !(sw.top >= tags.bottom || sw.bottom <= tags.top),
-        // Drawn elements, not scrollWidth: on a touch screen a small button's invisible 44px
-        // hit area (`.btn-sm::after`) deliberately reaches a couple of pixels past it.
         overflows: [...row.querySelectorAll("*")].some((el) => {
           const b = el.getBoundingClientRect();
-          return b.width > 0 && b.right > row.getBoundingClientRect().right + 0.5;
+          return b.width > 0 && b.right > right + 0.5;
         }),
       };
     }),
   );
   expect(rows.length).toBeGreaterThan(5);
   for (const r of rows) {
-    expect(r, r.name).toMatchObject({
-      nameCut: false,
-      balanceBesideName: true,
-      wrappedBadges: [],
-      switchOnTags: false,
-      overflows: false,
-    });
+    expect(r, r.name).toMatchObject({ controls: 1, balanceBesideName: true, nameCut: false, overflows: false });
   }
+});
+
+test("an account row swipes to reveal Edit and Delete, as a transaction does", async ({ page }) => {
+  await goto(page, "/settings/accounts");
+  const row = page.locator(".acct", { hasText: "Savings" });
+  const box = (await row.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width - 30, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 190, y, { steps: 8 });
+  await page.mouse.up();
+
+  // Revealed, and the swipe did not also count as a tap that opens the account.
+  const del = page.getByRole("button", { name: "Delete", exact: true });
+  await expect(del).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await del.click();
+  const confirm = page.getByRole("dialog", { name: "Delete account?" });
+  await expect(confirm).toContainText("Savings");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(row).toBeVisible();
 });
