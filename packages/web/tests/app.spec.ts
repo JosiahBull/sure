@@ -139,21 +139,19 @@ test("the toggle's knob rests centred, in both states", async ({ page }) => {
 
 test("rules lists the seeded rule and its audit run", async ({ page }) => {
   await goto(page, "/settings/rules");
-  // The rule name now appears both in the Active rules card and the audit log, so scope.
-  await expect(page.getByText("Supermarkets → Groceries").first()).toBeVisible();
+  // The rule name appears both in the rules list and the audit log, so scope.
+  await expect(page.locator(".rule", { hasText: "Supermarkets → Groceries" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
   // The seed ran the rule, so the audit log lists a run under its rule's name.
-  await expect(page.locator("table tbody")).toContainText("Supermarkets → Groceries");
+  await expect(page.locator(".audit .list-group")).toContainText("Supermarkets → Groceries");
   // The audit log's "When" is stamped by SQLite's own clock when the seed runs the rules —
   // the one date on the page that neither SEED_TODAY nor the fixed browser clock reaches.
-  // Rewritten to the pinned date rather than masked, for two reasons: `.table` sizes its
-  // columns from their content, so a different-length date is free to move everything
-  // beside it — a shift no mask over the cell itself would contain — and a real date keeps
-  // the snapshot showing what the page actually looks like, where a mask would leave a
-  // block of colour. The column's contents stay covered textually, here and in
-  // rules-builder.spec.ts.
+  // Rewritten to the pinned date rather than masked, for two reasons: a different-length date
+  // takes a different share of its row's line, moving the text beside it — a shift no mask
+  // over the date itself would contain — and a real date keeps the snapshot showing what the
+  // page actually looks like, where a mask would leave a block of colour.
   await page
-    .locator("table tbody .run-when")
+    .locator(".audit .lr-flag")
     .evaluateAll((els, when) => els.forEach((el) => (el.textContent = when)), DEMO_WHEN);
   // Two scoped shots rather than one `fullPage: true`, since Sure started shipping 72 rules of
   // its own (migration 0026): the whole page is now ~22,000px, nine tenths of it near-identical
@@ -163,7 +161,7 @@ test("rules lists the seeded rule and its audit run", async ({ page }) => {
   // the rules list's own layout at the top of the page; the audit log, which is what the
   // `.run-when` rewriting above exists for, gets its own element shot.
   await expect(page).toHaveScreenshot("rules.png");
-  await expect(page.locator(".card", { hasText: "Audit log" })).toHaveScreenshot("rules-audit.png");
+  await expect(page.locator(".card.audit")).toHaveScreenshot("rules-audit.png");
 });
 
 test("accounts show share vesting and property paid-off %", async ({ page }) => {
@@ -351,7 +349,7 @@ test("can create an account with typed metadata via the form", async ({ page }) 
   await page.getByRole("button", { name: "Create" }).click();
 
   // It appears under Assets with its metadata summary rendered from the stored fields.
-  const row = page.locator(".acct", { hasText: "Test Van" });
+  const row = page.locator(".lr", { hasText: "Test Van" });
   await expect(row).toBeVisible();
   await expect(row).toContainText("Vanny");
   await expect(row).toContainText("VAN999");

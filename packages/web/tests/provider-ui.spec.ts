@@ -143,18 +143,27 @@ test("a connection the upstream has retired says so, and offers the fix", async 
   const healthy = page.locator(".conn", { hasText: "Akahu — Everyday" });
   const retired = page.locator(".conn", { hasText: "Akahu — Old Savings" });
 
-  await expect(healthy.locator(".badge.ok")).toHaveText("Connected");
-  await expect(retired.locator(".badge.bad")).toHaveText("Disconnected");
+  await expect(healthy.locator(".lr-value.ok")).toHaveText("Connected");
+  await expect(retired.locator(".lr-value.bad")).toHaveText("Disconnected");
 
-  // The server's words reach the row. They are the only place anyone is told what to do, so a
-  // badge without them is a dead end.
-  await expect(retired.locator(".detail")).toContainText("link the account here again");
+  // The server's words reach the row, and in full in its sheet. They are the only place anyone
+  // is told what to do, so a state without them is a dead end.
+  await expect(retired.locator(".lr-sub")).toContainText("Reconnect the bank in Akahu");
+  await retired.getByRole("button").first().click();
+  const sheet = page.getByRole("dialog", { name: "Akahu — Old Savings" });
+  await expect(sheet.locator(".detail")).toContainText("link the account here again");
 
   // Sync now is *replaced*, not merely joined: the account id this connection holds no longer
   // exists upstream, so the button would only produce the same failure again.
-  await expect(retired.getByRole("button", { name: "Reconnect" })).toBeVisible();
-  await expect(retired.getByRole("button", { name: "Sync now" })).toHaveCount(0);
-  await expect(healthy.getByRole("button", { name: "Sync now" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Reconnect" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Sync now" })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Done" }).click();
+
+  await healthy.getByRole("button").first().click();
+  await expect(
+    page.getByRole("dialog", { name: "Akahu — Everyday" }).getByRole("button", { name: "Sync now" })
+  ).toBeVisible();
+  await page.getByRole("dialog", { name: "Akahu — Everyday" }).getByRole("button", { name: "Done" }).click();
 
   // And it is said once above the list too, because the rest of the app shows that account's
   // last known balance with nothing marking it as stale — so the page that can explain it should
@@ -183,18 +192,22 @@ test("a failing sync and a brand-new connection are told apart from a retired on
   ]);
 
   const failing = page.locator(".conn", { hasText: "Akahu — Flaky" });
-  await expect(failing.locator(".badge.warn")).toHaveText("Sync failing");
+  await expect(failing.locator(".lr-value.warn")).toHaveText("Sync failing");
   // The upstream's own message, which is what makes "failing" diagnosable rather than alarming.
-  await expect(failing.locator(".detail")).toContainText("Internal server error");
+  await expect(failing.locator(".lr-sub")).toContainText("Internal server error");
   // Still worth retrying, unlike a retired account — so the button stays.
-  await expect(failing.getByRole("button", { name: "Sync now" })).toBeVisible();
+  await failing.getByRole("button").first().click();
+  const sheet = page.getByRole("dialog", { name: "Akahu — Flaky" });
+  await expect(sheet.locator(".detail")).toContainText("Internal server error");
+  await expect(sheet.getByRole("button", { name: "Sync now" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Done" }).click();
 
-  // `.badge.idle` rather than `.badge`: every row also wears a plain badge naming the provider
-  // kind, so the bare class matches two elements. The state class is the assertion anyway — it
-  // is what carries the colour, and "not synced yet" must stay the neutral one.
+  // The state class is the assertion: it is what carries the colour, and "not synced yet" must
+  // stay the neutral one.
   const fresh = page.locator(".conn", { hasText: "Akahu — Brand New" });
-  await expect(fresh.locator(".badge.idle")).toHaveText("Not synced yet");
-  await expect(fresh.locator(".detail")).toHaveCount(0);
+  await expect(fresh.locator(".lr-value.idle")).toHaveText("Not synced yet");
+  // No detail, so the line under the name says what it feeds instead.
+  await expect(fresh.locator(".lr-sub")).toContainText("Akahu ·");
 
   // Neither is a disconnection, so the banner that tells a user to go re-link must stay away.
   await expect(page.locator(".stale-feed")).toHaveCount(0);

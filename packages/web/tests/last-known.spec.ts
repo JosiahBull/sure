@@ -114,7 +114,7 @@ test("after an edit, the dashboard waits for the server instead of drawing the p
   await goto(page, "/settings/accounts");
   const sheet = await openAccount(page, "Family Home");
   const toggle = sheet.getByRole("checkbox", { name: "Count Family Home toward net worth" });
-  const label = sheet.locator("label.menu-switch");
+  const label = sheet.locator("label.menu-row");
   await expect(toggle).toBeChecked();
 
   try {

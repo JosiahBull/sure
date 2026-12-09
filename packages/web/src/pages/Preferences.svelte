@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { api, type Schemas } from "../lib/api";
   import { refreshSettings } from "../lib/settings.svelte";
+  import Icon from "../lib/Icon.svelte";
+  import Sheet from "../lib/Sheet.svelte";
 
   type McpMode = Schemas["McpMode"];
 
@@ -10,6 +12,7 @@
   let notice = $state<string | null>(null);
   let error = $state<string | null>(null);
   let importText = $state("");
+  let showRestore = $state(false);
 
   async function load() {
     const [c, s] = await Promise.all([api.GET("/api/currencies", {}), api.GET("/api/settings", {})]);
@@ -90,58 +93,64 @@
     }
     notice = "Backup restored.";
     importText = "";
+    showRestore = false;
     load();
   }
 </script>
 
 <h1 style="font-size:20px;margin-bottom:14px">Preferences</h1>
-{#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
+{#if error && !showRestore}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
 {#if notice}<div class="badge" style="margin-bottom:12px">{notice}</div>{/if}
 
-<div class="grid" style="gap:14px">
-  <section class="card">
-    <h2>Base currency</h2>
-    <p class="muted small" style="margin-top:0">Reports are normalised into this currency.</p>
-    <div class="row" style="gap:10px">
-      <select
-        class="select"
-        style="width:auto"
-        value={settings?.base_currency_code ?? "NZD"}
-        onchange={(e) => setBase(e.currentTarget.value)}
-      >
-        {#each currencies as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
-      </select>
-    </div>
-  </section>
+<div class="settings-groups">
+  <h2 class="menu-caption">Currency</h2>
+  <ul class="menu-list">
+    <li>
+      <label class="menu-row">
+        <span>Base currency</span>
+        <select
+          class="select"
+          value={settings?.base_currency_code ?? "NZD"}
+          onchange={(e) => setBase(e.currentTarget.value)}
+        >
+          {#each currencies as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
+        </select>
+      </label>
+    </li>
+  </ul>
+  <p class="menu-note">Reports are normalised into this currency.</p>
 
-  <section class="card">
-    <h2>Agent access (MCP)</h2>
-    <p class="muted small" style="margin-top:0">
+  <h2 class="menu-caption">Agent access (MCP)</h2>
+  <ul class="menu-list">
+    <li>
+      <label class="menu-row">
+        <span>Access</span>
+        <select
+          class="select"
+          disabled={mcpLocked}
+          value={settings?.mcp_mode ?? "off"}
+          onchange={(e) => setMcpMode(e.currentTarget.value as McpMode)}
+        >
+          {#each mcpAllowed as mode}<option value={mode}>{MCP_LABELS[mode]}</option>{/each}
+        </select>
+      </label>
+    </li>
+  </ul>
+  <div class="menu-note">
+    <p>
       Lets an AI assistant read this ledger over
-      <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer">MCP</a>, and —
-      on the last setting — file transactions and write rules.
-      <strong>Turning this on sends transaction descriptions, which contain account numbers
-      and payee names, to whichever model the assistant runs.</strong>
+      <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer">MCP</a>, and — on
+      the last setting — file transactions and write rules.
+      <strong>Turning this on sends transaction descriptions, which contain account numbers and
+      payee names, to whichever model the assistant runs.</strong>
     </p>
     {#if mcpLocked}
-      <p class="muted small">
+      <p>
         Disabled on this server. Set the <code>SURE_MCP</code> environment variable to
         <code>read</code> or <code>write</code> and restart to make this choice available.
       </p>
-    {/if}
-    <div class="row" style="gap:10px">
-      <select
-        class="select"
-        style="width:auto"
-        disabled={mcpLocked}
-        value={settings?.mcp_mode ?? "off"}
-        onchange={(e) => setMcpMode(e.currentTarget.value as McpMode)}
-      >
-        {#each mcpAllowed as mode}<option value={mode}>{MCP_LABELS[mode]}</option>{/each}
-      </select>
-    </div>
-    {#if !mcpLocked && settings}
-      <p class="muted small" style="margin-bottom:0">
+    {:else if settings}
+      <p>
         {#if settings.mcp_effective === "off"}
           Nothing is being served. Connect with
           <code>claude mcp add --transport http sure {location.origin}/mcp</code> once enabled.
@@ -154,27 +163,51 @@
         {/if}
       </p>
     {/if}
-  </section>
+  </div>
 
-  <section class="card">
-    <h2>Backup &amp; restore</h2>
-    <p class="muted small" style="margin-top:0">
-      Export the whole configuration and data as JSON (handy for rapid dev iteration), or
-      paste a snapshot to restore. Restoring <strong>replaces everything</strong>.
-    </p>
-    <div class="row" style="margin-bottom:10px">
-      <button class="btn btn-primary" onclick={exportConfig}>Export JSON</button>
-    </div>
-    <textarea
-      class="mono"
-      rows="3"
-      placeholder="Paste a snapshot JSON here to restore…"
-      bind:value={importText}
-    ></textarea>
-    <div class="row" style="justify-content:flex-end;margin-top:8px">
-      <button class="btn btn-danger" onclick={importConfig} disabled={!importText.trim()}>
-        Restore from backup
+  <h2 class="menu-caption">Backup &amp; restore</h2>
+  <ul class="menu-list">
+    <li>
+      <button type="button" onclick={exportConfig}>
+        <span class="grow">Export JSON</span><Icon name="download" size={18} />
       </button>
-    </div>
-  </section>
+    </li>
+    <li>
+      <button type="button" onclick={() => ((error = null), (showRestore = true))}>
+        <span class="grow">Restore from backup</span><Icon name="chevron-right" size={18} />
+      </button>
+    </li>
+  </ul>
+  <p class="menu-note">
+    The whole configuration and data as one JSON file. Restoring <strong>replaces everything</strong>.
+  </p>
 </div>
+
+<Sheet open={showRestore} title="Restore from backup" closeLabel="Cancel" onclose={() => (showRestore = false)}>
+  <p class="sheet-warn">
+    Restoring <strong>replaces everything</strong> — every account, transaction and setting — with
+    what the snapshot holds.
+  </p>
+  {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
+  <textarea
+    class="mono"
+    rows="8"
+    aria-label="Snapshot JSON"
+    placeholder="Paste a snapshot JSON here…"
+    bind:value={importText}
+  ></textarea>
+  {#snippet footer()}
+    <button type="button" class="btn btn-danger btn-block" onclick={importConfig} disabled={!importText.trim()}>
+      Replace everything
+    </button>
+  {/snippet}
+</Sheet>
+
+<style>
+  .settings-groups {
+    max-width: 640px;
+  }
+  .menu-note p {
+    margin: 0 0 6px;
+  }
+</style>

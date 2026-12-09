@@ -2,8 +2,19 @@
   import { onMount } from "svelte";
   import { api, type Schemas } from "../lib/api";
   import { categoryColor } from "../lib/color";
-  import { categoryOptions, MAX_CATEGORY_DEPTH, rootIdOf, subtreeHeight, subtreeIds } from "../lib/categories";
+  import {
+    categoryOptions,
+    MAX_CATEGORY_DEPTH,
+    qualifiedName,
+    rootIdOf,
+    subtreeHeight,
+    subtreeIds,
+  } from "../lib/categories";
   import { resolvedTheme } from "../lib/theme.svelte";
+  import DeleteSheet from "../lib/DeleteSheet.svelte";
+  import Icon from "../lib/Icon.svelte";
+  import ListRow from "../lib/ListRow.svelte";
+  import Sheet from "../lib/Sheet.svelte";
 
   type Category = Schemas["Category"];
   type Node = Schemas["CategoryNode"];
@@ -16,7 +27,11 @@
   let editingId = $state<number | null>(null);
   let confirmDelete = $state<number | null>(null);
   let delError = $state<string | null>(null);
+  let delBusy = $state(false);
   let busy = $state(false);
+  /** The category whose sheet is open: its subcategories, and what you can do to it. */
+  let viewId = $state<number | null>(null);
+  let openSwipe = $state<number | null>(null);
 
   type CategoryKind = Schemas["CategoryKind"];
 
@@ -42,6 +57,13 @@
     return out;
   }
   const rows = $derived(flatten(tree));
+  const rowById = $derived(new Map(rows.map((r) => [r.cat.id, r])));
+  const nodeById = $derived.by(() => {
+    const m = new Map<number, Node>();
+    const walk = (ns: Node[]) => ns.forEach((n) => (m.set(n.category.id, n), walk(n.children)));
+    walk(tree);
+    return m;
+  });
   /** The same categories as a flat list, for the ancestor walks in `../lib/categories`. */
   const flatCategories = $derived(rows.map((r) => r.cat));
 
@@ -90,13 +112,18 @@
     fIcon = "";
     error = null;
   }
-  function openAdd() {
+  function openAdd(parent: number | null = null) {
     resetFields();
+    fParent = parent ?? "";
+    if (parent !== null) fKind = rowById.get(parent)?.cat.kind ?? "expense";
     editingId = null;
     confirmDelete = null;
+    viewId = null;
     adding = true;
   }
   function openEdit(cat: Category) {
+    openSwipe = null;
+    viewId = null;
     fName = cat.name;
     fKind = cat.kind;
     fParent = cat.parent_id ?? "";
@@ -151,18 +178,18 @@
   }
 
   function askDelete(id: number) {
+    openSwipe = null;
+    viewId = null;
     confirmDelete = id;
     delError = null;
     adding = false;
     editingId = null;
   }
-  function cancelDelete() {
-    confirmDelete = null;
-    delError = null;
-  }
   async function del(id: number) {
     delError = null;
+    delBusy = true;
     const { error: e } = await api.DELETE("/api/categories/{id}", { params: { path: { id } } });
+    delBusy = false;
     if (e) {
       delError = msgOf(e);
       return;
@@ -170,147 +197,168 @@
     confirmDelete = null;
     load();
   }
-</script>
 
-{#snippet formCard(title: string)}
-  <section class="card" style="margin-bottom:14px">
-    <h2 style="margin-bottom:4px">{title}</h2>
-    {#if error}<div class="error-banner" style="margin:8px 0">{error}</div>{/if}
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:8px">
-      <label class="field">Name<input class="input" bind:value={fName} /></label>
-      <label class="field">Kind
-        <select class="select" bind:value={fKind}>
-          {#each KINDS as k}<option value={k.value}>{k.label}</option>{/each}
-        </select>
-      </label>
-      <label class="field">Parent
-        <select class="select" bind:value={fParent}>
-          <option value="">No parent</option>
-          {#each parentOptions as o (o.id)}
-            <option value={o.id}>{o.label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="field">Colour<input class="input" bind:value={fColor} placeholder="#e99537 (auto)" /></label>
-      <label class="field">Icon<input class="input" bind:value={fIcon} placeholder="optional" /></label>
-    </div>
-    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px">
-      <button class="btn" onclick={closeForm} disabled={busy}>Cancel</button>
-      <button class="btn btn-primary" onclick={save} disabled={busy}>
-        {editingId !== null ? "Save" : "Create"}
-      </button>
-    </div>
-  </section>
-{/snippet}
+  function kindLabel(k: CategoryKind): string {
+    return KINDS.find((x) => x.value === k)?.label ?? k;
+  }
+  function countLabel(n: number): string {
+    return n === 0 ? "" : `${n} ${n === 1 ? "subcategory" : "subcategories"}`;
+  }
+  const viewing = $derived(viewId === null ? null : (rowById.get(viewId) ?? null));
+  const deleting = $derived(confirmDelete === null ? null : (rowById.get(confirmDelete) ?? null));
+</script>
 
 <div class="row spread wrap" style="margin-bottom:14px;gap:10px">
   <h1 style="font-size:20px">Categories</h1>
-  <button class="btn btn-primary btn-sm" onclick={openAdd}>+ New category</button>
+  <button class="btn btn-primary btn-sm" onclick={() => openAdd()}>+ New category</button>
 </div>
 
-{#if adding}
-  {@render formCard("New category")}
-{/if}
+{#snippet catRow(cat: Category, depth: number, inSheet: boolean)}
+  {@const n = nodeById.get(cat.id)?.children.length ?? 0}
+  <ListRow
+    title={cat.icon ? `${cat.icon} ${cat.name}` : cat.name}
+    subtitle={[inSheet ? "" : kindLabel(cat.kind), countLabel(n)].filter(Boolean).join(" · ") || undefined}
+    dot={colorOf(cat, depth)}
+    label={cat.name}
+    onclick={() => ((openSwipe = null), (viewId = cat.id))}
+    swipeOpen={!inSheet && openSwipe === cat.id}
+    onswipeopen={() => (openSwipe = cat.id)}
+    onswipeclose={() => {
+      if (openSwipe === cat.id) openSwipe = null;
+    }}
+    onswipefull={() => askDelete(cat.id)}
+  >
+    {#snippet actions()}
+      <button type="button" class="sw-edit" onclick={() => openEdit(cat)}>Edit</button>
+      <button type="button" class="sw-del" onclick={() => askDelete(cat.id)}>Delete</button>
+    {/snippet}
+  </ListRow>
+{/snippet}
 
 {#if loading}
   <div class="row" style="justify-content:center;padding:40px"><span class="spinner"></span></div>
 {:else}
-  <section class="card" style="padding:0">
-    <div class="list-head">Categories · {rows.length}</div>
+  {#if error && !adding && editingId === null}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
+  <section class="card">
+    <h2>Categories · {rows.length}</h2>
     {#if rows.length === 0}
       <div class="empty">No categories yet.</div>
     {:else}
-      {#each rows as { cat, depth } (cat.id)}
-        {@const c = colorOf(cat, depth)}
-        <div class="cat-row">
-          <div class="cat-main" style="padding-left:{depth * 22}px">
-            {#if depth > 0}<span class="arrow" style="color:{c}">↳</span>{/if}
-            <span class="pill" style="--c:{c}">
-              {#if cat.icon}<span class="pill-icon">{cat.icon}</span>{/if}
-              <span class="ell">{cat.name}</span>
-            </span>
-          </div>
-          <div class="row" style="gap:6px;flex:0 0 auto">
-            <button class="btn btn-sm" onclick={() => openEdit(cat)}>Edit</button>
-            <button class="btn btn-sm btn-danger" aria-label="Delete {cat.name}" onclick={() => askDelete(cat.id)}>✕</button>
-          </div>
-        </div>
-        {#if confirmDelete === cat.id}
-          <div class="confirm">
-            <div class="small">Delete <strong>{cat.name}</strong> and its sub-categories? This can't be undone.</div>
-            {#if delError}<div class="error-banner" style="margin-top:8px">{delError}</div>{/if}
-            <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px">
-              <button class="btn btn-sm" onclick={cancelDelete}>Cancel</button>
-              <button class="btn btn-sm btn-danger" onclick={() => del(cat.id)}>Delete</button>
-            </div>
-          </div>
-        {/if}
-        {#if editingId === cat.id}
-          {@render formCard(`Edit ${cat.name}`)}
-        {/if}
-      {/each}
+      <div class="list-group">
+        {#each tree as n (n.category.id)}
+          {@render catRow(n.category, 0, false)}
+        {/each}
+      </div>
     {/if}
   </section>
 {/if}
 
+<!-- A category's own page, iOS-style: what it is, its subcategories (each opening its own
+     sheet in this one's place), and what you can do to it. -->
+<Sheet open={viewing !== null} title={viewing?.cat.name ?? ""} onclose={() => (viewId = null)}>
+  {#if viewing}
+    {@const { cat, depth } = viewing}
+    {@const children = nodeById.get(cat.id)?.children ?? []}
+    <div class="sheet-summary">
+      <span class="pill" style="--c:{colorOf(cat, depth)}">
+        {#if cat.icon}<span>{cat.icon}</span>{/if}{cat.name}
+      </span>
+      <div class="small muted" style="margin-top:6px">
+        {kindLabel(cat.kind)}{depth > 0 ? ` · ${qualifiedName(flatCategories, cat.id)}` : ""}
+      </div>
+    </div>
+    {#if cat.parent_id !== null && cat.parent_id !== undefined}
+      {@const parent = rowById.get(cat.parent_id)}
+      {#if parent}
+        <ul class="menu-list">
+          <li>
+            <button type="button" onclick={() => (viewId = parent.cat.id)}>
+              <Icon name="chevron-left" size={18} /><span class="grow">{parent.cat.name}</span>
+            </button>
+          </li>
+        </ul>
+      {/if}
+    {/if}
+    {#if children.length > 0}
+      <p class="menu-caption">Subcategories</p>
+      <div class="list-group inset">
+        {#each children as c (c.category.id)}
+          {@render catRow(c.category, depth + 1, true)}
+        {/each}
+      </div>
+    {/if}
+    <ul class="menu-list">
+      {#if depth + 1 <= MAX_CATEGORY_DEPTH - 1}
+        <li>
+          <button type="button" onclick={() => openAdd(cat.id)}>
+            <span class="grow">Add subcategory</span><Icon name="plus" size={18} />
+          </button>
+        </li>
+      {/if}
+      <li>
+        <button type="button" onclick={() => openEdit(cat)}>
+          <span class="grow">Edit details</span><Icon name="chevron-right" size={18} />
+        </button>
+      </li>
+    </ul>
+    <ul class="menu-list">
+      <li><button type="button" class="danger" onclick={() => askDelete(cat.id)}>Delete category</button></li>
+    </ul>
+  {/if}
+</Sheet>
+
+<Sheet
+  open={adding || editingId !== null}
+  title={editingId !== null ? `Edit ${rowById.get(editingId)?.cat.name ?? "category"}` : "New category"}
+  closeLabel="Cancel"
+  onclose={closeForm}
+>
+  {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
+  <div class="grid" style="grid-template-columns:1fr;gap:12px">
+    <label class="field">Name<input class="input" bind:value={fName} /></label>
+    <label class="field">Kind
+      <select class="select" bind:value={fKind}>
+        {#each KINDS as k}<option value={k.value}>{k.label}</option>{/each}
+      </select>
+    </label>
+    <label class="field">Parent
+      <select class="select" bind:value={fParent}>
+        <option value="">No parent</option>
+        {#each parentOptions as o (o.id)}
+          <option value={o.id}>{o.label}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="field">Colour<input class="input" bind:value={fColor} placeholder="#e99537 (auto)" /></label>
+    <label class="field">Icon<input class="input" bind:value={fIcon} placeholder="optional" /></label>
+  </div>
+  {#snippet footer()}
+    <button type="button" class="btn btn-primary btn-block" onclick={save} disabled={busy}>
+      {editingId !== null ? "Save" : "Create"}
+    </button>
+  {/snippet}
+</Sheet>
+
+<DeleteSheet
+  noun="category"
+  name={deleting?.cat.name ?? null}
+  consequence={(nodeById.get(confirmDelete ?? -1)?.children.length ?? 0) > 0 ? "and its subcategories" : undefined}
+  error={delError}
+  busy={delBusy}
+  onconfirm={() => confirmDelete !== null && del(confirmDelete)}
+  onclose={() => ((confirmDelete = null), (delError = null))}
+/>
+
 <style>
-  .list-head {
-    padding: 12px 18px;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-faint);
-    border-bottom: 1px solid var(--border);
-  }
-  .cat-row {
-    display: flex;
-    align-items: center;
-    gap: 8px 10px;
-    padding: 11px 18px;
-    border-bottom: 1px solid var(--border);
-  }
-  .cat-row:last-child {
-    border-bottom: none;
-  }
-  .cat-main {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-  .arrow {
-    flex: 0 0 auto;
-    opacity: 0.7;
-    font-weight: 600;
-  }
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    max-width: 100%;
-    padding: 4px 12px;
+    padding: 5px 14px;
     border-radius: 999px;
-    font-size: 14px;
-    font-weight: 550;
+    font-size: 16px;
+    font-weight: 600;
     color: var(--c);
     background: color-mix(in srgb, var(--c) 16%, transparent);
-  }
-  .pill-icon {
-    flex: 0 0 auto;
-    line-height: 1;
-  }
-  .ell {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .confirm {
-    margin: 2px 18px 12px;
-    padding: 12px;
-    border: 1px solid color-mix(in srgb, var(--negative) 32%, var(--border));
-    border-radius: var(--r);
-    background: color-mix(in srgb, var(--negative) 6%, transparent);
   }
 </style>

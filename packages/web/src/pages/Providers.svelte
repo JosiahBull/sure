@@ -4,6 +4,9 @@
   import { providerInitials, providerLabel } from "../lib/providerMeta";
   import ProviderConnectModal from "../lib/ProviderConnectModal.svelte";
   import StaleFeedNotice from "../lib/StaleFeedNotice.svelte";
+  import ListRow from "../lib/ListRow.svelte";
+  import Sheet from "../lib/Sheet.svelte";
+  import DeleteSheet from "../lib/DeleteSheet.svelte";
 
   let providerKinds = $state<Schemas["ProviderKind"][]>([]);
   let providers = $state<Schemas["Provider"][]>([]);
@@ -26,6 +29,14 @@
   let syncing = $state<number | null>(null);
   let syncingAll = $state(false);
   let confirmDelete = $state<number | null>(null);
+  let delBusy = $state(false);
+  // The connection whose sheet is open, and the row swiped open.
+  let detail = $state<number | null>(null);
+  let openSwipe = $state<number | null>(null);
+  const detailProvider = $derived(detail === null ? null : (providers.find((p) => p.id === detail) ?? null));
+  const deletingProvider = $derived(
+    confirmDelete === null ? null : (providers.find((p) => p.id === confirmDelete) ?? null),
+  );
 
   const autoSyncable = $derived(providers.filter((p) => !kindOf.get(p.kind)?.accepts_payload));
 
@@ -69,6 +80,8 @@
 
   /** Re-link a retired connection: the same discovery dialog, opened on its kind. */
   function reconnect(p: Schemas["Provider"]) {
+    detail = null;
+    openSwipe = null;
     const k = kindOf.get(p.kind);
     if (k) openConnect(k);
   }
@@ -97,6 +110,7 @@
   }
 
   async function runSync(id: number) {
+    openSwipe = null;
     syncing = id;
     error = null;
     notice = null;
@@ -180,16 +194,29 @@
     load();
   }
 
+  function askDelete(id: number) {
+    openSwipe = null;
+    detail = null;
+    confirmDelete = id;
+  }
+  let delError = $state<string | null>(null);
   async function delProvider(id: number) {
-    error = null;
+    delError = null;
+    delBusy = true;
     const { error: e } = await api.DELETE("/api/providers/{id}", { params: { path: { id } } });
+    delBusy = false;
     if (e) {
-      error = apiErrorMessage(e, "Failed to remove connection.");
+      delError = apiErrorMessage(e, "Failed to remove connection.");
       return;
     }
     confirmDelete = null;
     load();
   }
+
+  /** The line under a connection's name: what it feeds, and when it last did. */
+  const feedsLine = (p: Schemas["Provider"]) =>
+    `${providerLabel(p.kind)} · ${accountName.get(p.account_id) ?? "unknown account"}` +
+    (p.last_synced_at ? ` · synced ${formatDate(p.last_synced_at)}` : "");
 </script>
 
 <div class="row spread wrap" style="margin-bottom:6px;gap:10px">
@@ -212,101 +239,134 @@
      page it would point at. -->
 <StaleFeedNotice {providers} />
 
+{#snippet providerAvatar(kind: string)}
+  <span class="avatar square" style="background:{colorFor(kind)}">{providerInitials(kind)}</span>
+{/snippet}
+
 {#if loading}
   <div class="row" style="justify-content:center;padding:40px"><span class="spinner"></span></div>
 {:else}
-  <div class="section-label">Your connections · {providers.length}</div>
-  {#if providers.length === 0}
-    <div class="empty">No connections yet — pick a source below to get started.</div>
-  {:else}
-    <div class="grid" style="gap:10px;margin-bottom:8px">
-      {#each providers as p (p.id)}
-        {@const k = kindOf.get(p.kind)}
-        {@const state = health(p)}
-        <div class="card conn">
-          <div class="conn-head">
-            <div class="row" style="gap:12px;min-width:0">
-              <span class="avatar" style="background:{colorFor(p.kind)}">{providerInitials(p.kind)}</span>
-              <div class="col" style="min-width:0;gap:2px">
-                <div class="row" style="gap:8px;min-width:0">
-                  <span class="ell" style="font-weight:600">{p.name}</span>
-                  <span class="badge">{providerLabel(p.kind)}</span>
-                </div>
-                <div class="small faint ell">
-                  → {accountName.get(p.account_id) ?? "unknown account"}{p.last_synced_at
-                    ? ` · synced ${formatDate(p.last_synced_at)}`
-                    : ""}
-                </div>
-              </div>
-            </div>
-            <div class="row" style="gap:8px;margin-left:auto;flex:0 0 auto">
-              <span class="badge {state.tone}">{state.label}</span>
-              {#if k?.accepts_payload}
-                <!-- A manual source has nothing to poll, so its rows arrive as a file — which is
-                     the Import page's job, for every source at once. This link carries the
-                     connection's account so the upload lands where the connection points. -->
-                <a class="btn btn-sm" href={`#/settings/import?account=${p.account_id}`}>Import</a>
-              {:else if state.tone === "bad"}
-                <!-- No "Sync now" here: the account id this connection holds is gone upstream,
-                     so a sync can only fail again. The button that helps is the one that starts
-                     a fresh discovery. -->
-                <button class="btn btn-sm btn-primary" onclick={() => reconnect(p)}>Reconnect</button>
-              {:else}
-                <button class="btn btn-sm" onclick={() => runSync(p.id)} disabled={syncing === p.id}>
-                  {syncing === p.id ? "Syncing…" : "Sync now"}
-                </button>
-              {/if}
-              <button class="btn btn-sm btn-danger" aria-label="Remove {p.name}" onclick={() => (confirmDelete = confirmDelete === p.id ? null : p.id)}>✕</button>
-            </div>
+  <section class="card" style="margin-bottom:14px">
+    <h2>Your connections · {providers.length}</h2>
+    {#if providers.length === 0}
+      <div class="empty">No connections yet — pick a source below to get started.</div>
+    {:else}
+      <div class="list-group">
+        {#each providers as p (p.id)}
+          {@const k = kindOf.get(p.kind)}
+          {@const state = health(p)}
+          <!-- `.conn` and the health class are what the suite finds a connection by. -->
+          <div class="conn {state.tone}">
+            <ListRow
+              title={p.name}
+              value={state.label}
+              tone={state.tone}
+              subtitle={state.detail ?? feedsLine(p)}
+              onclick={() => ((openSwipe = null), (detail = p.id))}
+              swipeOpen={openSwipe === p.id}
+              onswipeopen={() => (openSwipe = p.id)}
+              onswipeclose={() => {
+                if (openSwipe === p.id) openSwipe = null;
+              }}
+              onswipefull={() => askDelete(p.id)}
+            >
+              {#snippet leading()}{@render providerAvatar(p.kind)}{/snippet}
+              {#snippet actions()}
+                {#if k?.accepts_payload}
+                  <button
+                    type="button"
+                    class="sw-edit"
+                    onclick={() => (location.hash = `#/settings/import?account=${p.account_id}`)}>Import</button
+                  >
+                {:else if state.tone === "bad"}
+                  <button type="button" class="sw-edit" onclick={() => reconnect(p)}>Reconnect</button>
+                {:else}
+                  <button type="button" class="sw-edit" onclick={() => runSync(p.id)}>Sync</button>
+                {/if}
+                <button type="button" class="sw-del" onclick={() => askDelete(p.id)}>Remove</button>
+              {/snippet}
+            </ListRow>
           </div>
-          {#if state.detail}
-            <!-- The server's own words. For a disconnection they are the only place the fix is
-                 spelled out; for a failing sync they are the upstream's message, which is what
-                 makes "sync failing" diagnosable instead of just alarming. -->
-            <p class="small detail" class:bad={state.tone === "bad"}>{state.detail}</p>
-          {/if}
-          {#if confirmDelete === p.id}
-            <div class="confirm">
-              <div class="small">Remove the <strong>{p.name}</strong> connection?</div>
-              <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px">
-                <button class="btn btn-sm" onclick={() => (confirmDelete = null)}>Cancel</button>
-                <button class="btn btn-sm btn-danger" onclick={() => delProvider(p.id)}>Remove</button>
-              </div>
-            </div>
-          {/if}
-        </div>
-      {/each}
-    </div>
-  {/if}
+        {/each}
+      </div>
+    {/if}
+  </section>
 
-  <div class="section-label" style="margin-top:22px">Available · {providerKinds.length}</div>
-  {#if providerKinds.length === 0}
-    <div class="empty">No providers available.</div>
-  {:else}
-    <div class="catalog">
-      {#each providerKinds as k (k.kind)}
-        <div class="card cat-card">
-          <div class="row" style="gap:12px;align-items:flex-start">
-            <span class="avatar" style="background:{colorFor(k.kind)}">{providerInitials(k.kind)}</span>
-            <div class="col grow" style="min-width:0;gap:6px">
-              <span style="font-weight:600">{providerLabel(k.kind)}</span>
-              <div class="row" style="gap:6px;flex-wrap:wrap">
-                {#if k.supports_account_discovery}<span class="badge">Auto-discovery</span>{/if}
-                {#if k.accepts_payload}<span class="badge">Manual import</span>{/if}
-              </div>
-            </div>
+  <section class="card">
+    <h2>Add a connection</h2>
+    {#if providerKinds.length === 0}
+      <div class="empty">No providers available.</div>
+    {:else}
+      <div class="list-group">
+        {#each providerKinds as k (k.kind)}
+          <div class="cat-card">
+            <ListRow
+              title={providerLabel(k.kind)}
+              subtitle={k.description}
+              label={`${providerLabel(k.kind)}: ${k.supports_account_discovery ? "Find accounts" : "Add connection"}`}
+              onclick={() => openConnect(k)}
+            >
+              {#snippet leading()}{@render providerAvatar(k.kind)}{/snippet}
+            </ListRow>
           </div>
-          <p class="small muted grow" style="margin:10px 0 12px">{k.description}</p>
-          <div class="row" style="justify-content:flex-end">
-            <button class="btn btn-sm btn-primary" onclick={() => openConnect(k)}>
-              {k.supports_account_discovery ? "Find accounts" : "Add connection"} →
-            </button>
-          </div>
-        </div>
-      {/each}
-    </div>
-  {/if}
+        {/each}
+      </div>
+    {/if}
+  </section>
 {/if}
+
+<!-- A connection: its state in full, and everything you can do to it. -->
+<Sheet open={detailProvider !== null} title={detailProvider?.name ?? ""} onclose={() => (detail = null)}>
+  {#if detailProvider}
+    {@const p = detailProvider}
+    {@const k = kindOf.get(p.kind)}
+    {@const state = health(p)}
+    <div class="sheet-summary">
+      {@render providerAvatar(p.kind)}
+      <div class="big state {state.tone}">{state.label}</div>
+      <div class="small muted">{feedsLine(p)}</div>
+    </div>
+    {#if state.detail}
+      <!-- The server's own words. For a disconnection they are the only place the fix is spelled
+           out; for a failing sync they are the upstream's message, which is what makes "sync
+           failing" diagnosable instead of just alarming. -->
+      <p class="small detail" class:bad={state.tone === "bad"}>{state.detail}</p>
+    {/if}
+    <ul class="menu-list">
+      <li>
+        {#if k?.accepts_payload}
+          <!-- A manual source has nothing to poll, so its rows arrive as a file — which is the
+               Import page's job, for every source at once. The link carries the connection's
+               account so the upload lands where the connection points. -->
+          <a href={`#/settings/import?account=${p.account_id}`} onclick={() => (detail = null)}>Import a file</a>
+        {:else if state.tone === "bad"}
+          <!-- No "Sync now" here: the account id this connection holds is gone upstream, so a
+               sync can only fail again. The button that helps is the one that starts a fresh
+               discovery. -->
+          <button type="button" onclick={() => reconnect(p)}>Reconnect</button>
+        {:else}
+          <button type="button" onclick={() => runSync(p.id)} disabled={syncing === p.id}>
+            {syncing === p.id ? "Syncing…" : "Sync now"}
+          </button>
+        {/if}
+      </li>
+    </ul>
+    <ul class="menu-list">
+      <li><button type="button" class="danger" onclick={() => askDelete(p.id)}>Remove connection</button></li>
+    </ul>
+  {/if}
+</Sheet>
+
+<DeleteSheet
+  noun="connection"
+  verb="Remove"
+  name={deletingProvider?.name ?? null}
+  note="The account and everything already imported into it stay. Nothing new arrives until you connect it again."
+  error={delError}
+  busy={delBusy}
+  onconfirm={() => confirmDelete !== null && delProvider(confirmDelete)}
+  onclose={() => ((confirmDelete = null), (delError = null))}
+/>
 
 {#if connectKind}
   <ProviderConnectModal
@@ -323,81 +383,36 @@
 {/if}
 
 <style>
-  .section-label {
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-faint);
-    margin-bottom: 10px;
-  }
-  .col {
-    display: flex;
-    flex-direction: column;
-  }
-  .ell {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .avatar {
-    flex: none;
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    font-size: 13px;
+  .avatar.square {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
     font-weight: 700;
     letter-spacing: 0.02em;
   }
-  .conn {
-    padding: 14px;
+  .sheet-summary .avatar.square {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    font-size: 15px;
+    margin-bottom: 8px;
   }
-  .conn-head {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-  }
-  /* The four connection states, in the order they escalate. `idle` keeps the default badge
-     colours: "not synced yet" is a fact about a new connection, not a problem with it. */
-  .badge.ok {
+  .state.ok {
     color: var(--positive);
-    background: color-mix(in srgb, var(--positive) 12%, transparent);
   }
-  .badge.warn {
+  .state.warn {
     color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
   }
-  .badge.bad {
+  .state.bad {
     color: var(--negative);
-    background: color-mix(in srgb, var(--negative) 12%, transparent);
   }
   .detail {
-    margin: 10px 0 0;
+    margin: 0 4px 16px;
     color: var(--text-muted);
     line-height: 1.45;
+    overflow-wrap: anywhere;
   }
   .detail.bad {
     color: var(--negative);
-  }
-  .catalog {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 12px;
-    align-items: start;
-  }
-  .cat-card {
-    display: flex;
-    flex-direction: column;
-  }
-  .confirm {
-    margin-top: 10px;
-    padding: 12px;
-    border: 1px solid color-mix(in srgb, var(--negative) 32%, var(--border));
-    border-radius: var(--r);
-    background: color-mix(in srgb, var(--negative) 6%, transparent);
   }
 </style>

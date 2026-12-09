@@ -16,15 +16,35 @@ async function expressionOf(page: Page, name: string): Promise<string | undefine
 const SEED_SUPERMARKETS =
   "is_expense and (contains(lower(description), 'countdown') or contains(lower(description), 'new world') or contains(lower(description), \"pak'nsave\"))";
 
+/** Open a rule's sheet by tapping its row. */
+async function openRule(page: Page, name: string) {
+  await page.locator(".rule", { hasText: name }).getByRole("button").first().click();
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+}
+
+/** Delete a rule the way a person does: its sheet, then the confirmation. */
+async function deleteRule(page: Page, name: string) {
+  await openRule(page, name);
+  await page.getByRole("dialog", { name }).getByRole("button", { name: "Delete rule" }).click();
+  await page.getByRole("dialog", { name: "Delete rule?" }).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.locator(".rule", { hasText: name })).toHaveCount(0);
+}
+
+/** The first audit-log run that changed something, opened into its sheet. */
+async function openChangedRun(page: Page) {
+  await page.locator(".audit .lr", { hasText: /\d+ changed/ }).first().getByRole("button").click();
+  const sheet = page.getByRole("dialog").filter({ has: page.locator(".txn-change") });
+  await expect(sheet.locator(".txn-change").first()).toBeVisible();
+  return sheet;
+}
+
 // Editing reconstructs the visual tree from the stored Zen; the seed's three OR'd
 // `contains(...)` collapse into one multi-value "Description contains …" row (keeping
 // the `"pak'nsave"` value), and saving the rebuilt tree preserves the exact expression.
 test("editing a rule reconstructs it and round-trips on save", async ({ page }) => {
   await goto(page, "/settings/rules");
-  await page
-    .locator(".rule", { hasText: "Supermarkets → Groceries" })
-    .getByRole("button", { name: "Edit" })
-    .click();
+  await openRule(page, "Supermarkets → Groceries");
+  await page.getByRole("button", { name: "Edit rule" }).click();
 
   // Scoped: the account panel (persistent across every page) also has an "All" tab.
   await expect(
@@ -35,6 +55,7 @@ test("editing a rule reconstructs it and round-trips on save", async ({ page }) 
   await expect(page.locator(".tag", { hasText: "pak'nsave" })).toBeVisible();
 
   await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("dialog", { name: "Edit rule" })).toHaveCount(0);
   await expect(page.locator(".rule", { hasText: "Supermarkets → Groceries" })).toBeVisible();
   expect(await expressionOf(page, "Supermarkets → Groceries")).toBe(SEED_SUPERMARKETS);
 });
@@ -57,84 +78,75 @@ test("can build a new rule, preview matches, and save", async ({ page }) => {
   expect(await expressionOf(page, "Coffee shops")).toBe("contains(lower(description), 'countdown')");
 
   // Clean up so the shared test database isn't perturbed for other specs.
-  await page.locator(".rule", { hasText: "Coffee shops" }).getByRole("button", { name: "Delete rule" }).click();
-  await expect(page.locator(".rule", { hasText: "Coffee shops" })).toHaveCount(0);
+  await deleteRule(page, "Coffee shops");
 });
 
-// The audit log expands a run into a per-transaction diff (what each change was).
-test("audit log expands a run into a per-transaction diff", async ({ page }) => {
+// A rule's sheet switches it off without opening the editor, and the row says so.
+test("a rule can be switched off from its sheet", async ({ page }) => {
   await goto(page, "/settings/rules");
-  const runRow = page.locator("table tbody tr", { has: page.getByRole("button", { name: "Show changes" }) }).first();
-  await runRow.getByRole("button", { name: "Show changes" }).click();
+  const name = "Supermarkets → Groceries";
+  await openRule(page, name);
+  const sheet = page.getByRole("dialog", { name });
+  const enabled = sheet.getByRole("checkbox", { name: `Enable ${name}` });
+  const row = sheet.locator("label.menu-row", { hasText: "Enabled" });
+  await expect(enabled).toBeChecked();
+  await row.click();
+  await expect(page.locator(".rule", { hasText: name }).locator(".lr-flag")).toHaveText("Off");
+  await expect(enabled).not.toBeChecked();
+  await row.click();
+  await expect(page.locator(".rule", { hasText: name }).locator(".lr-flag")).toHaveCount(0);
+  await expect(enabled).toBeChecked();
+});
 
-  const detail = page.locator(".detail-row").first();
-  await expect(detail.locator(".txn-change").first()).toBeVisible(); // a changed transaction
-  await expect(detail.locator(".txn-desc").first()).not.toBeEmpty(); // its description
-  await expect(detail.locator(".txn-diff").first()).toContainText("→"); // before → after
+// Tapping a run in the audit log opens what it changed, transaction by transaction.
+test("an audit-log run opens into a per-transaction diff", async ({ page }) => {
+  await goto(page, "/settings/rules");
+  const sheet = await openChangedRun(page);
+  await expect(sheet.locator(".txn-desc").first()).not.toBeEmpty(); // its description
+  await expect(sheet.locator(".txn-diff").first()).toContainText("→"); // before → after
+  await expect(sheet.getByRole("button", { name: "Undo this run" })).toBeVisible();
+
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".txn-change")).toHaveCount(0);
 });
 
 // Each run is listed under the rule it applied (not just a generic "Single rule").
 test("audit log shows which rule each run applied", async ({ page }) => {
   await goto(page, "/settings/rules");
-  await expect(page.getByRole("columnheader", { name: "Rule" })).toBeVisible();
-  // The seed ran the supermarkets rule, so the audit body names it.
-  await expect(page.locator("table tbody")).toContainText("Supermarkets → Groceries");
-});
-
-// The whole row is a toggle, not just the caret.
-test("clicking anywhere on an audit row expands its diff", async ({ page }) => {
-  await goto(page, "/settings/rules");
-  const runRow = page.locator("table tbody tr", { has: page.getByRole("button", { name: "Show changes" }) }).first();
-  // Click the "Matched" cell — not the caret — and the row still expands.
-  await runRow.getByRole("cell").nth(2).click();
-  await expect(page.locator(".detail-row .txn-change").first()).toBeVisible();
-  // Clicking again collapses it.
-  await runRow.getByRole("cell").nth(2).click();
-  await expect(page.locator(".detail-row")).toHaveCount(0);
+  // The seed ran the supermarkets rule, so the audit log names it.
+  await expect(page.locator(".audit .list-group")).toContainText("Supermarkets → Groceries");
 });
 
 // A changed transaction links through to it on the transactions page, highlighted.
 test("a changed transaction links to the transactions page", async ({ page }) => {
   await goto(page, "/settings/rules");
-  const runRow = page.locator("table tbody tr", { has: page.getByRole("button", { name: "Show changes" }) }).first();
-  await runRow.getByRole("button", { name: "Show changes" }).click();
-
-  const firstTxn = page.locator(".detail-row .txn-line").first();
-  await expect(firstTxn).toBeVisible();
-  await firstTxn.click();
+  const sheet = await openChangedRun(page);
+  await sheet.locator(".txn-line").first().click();
 
   await expect(page).toHaveURL(/#\/transactions\?tx=\d+/);
   // The default (date-sorted) view groups rows by day as ".tx-row" divs, not a <table>.
   await expect(page.locator(".tx-row.highlight")).toBeVisible();
 });
 
-// Regression for the expanded audit-log diff's layout, on a mobile viewport:
-//  • Vertical: the rows were given class="app", colliding with the global
-//    `.app { min-height: 100dvh }` shell rule, which stretched every change row to the
-//    full viewport height (~900px) and made an expanded run enormous.
-//  • Horizontal: the audit table was ~409px wide on a 402px screen, so the diff's amount
-//    sat off-screen and the page scrolled sideways.
+// Regression for the audit-log diff's layout, on a mobile viewport: the change rows were once
+// given class="app", colliding with the global `.app { min-height: 100dvh }` shell rule, which
+// stretched every one to the full viewport height; and the diff once sat in a table wider than
+// the screen, so its amounts were off-screen.
 test("audit-log diff rows stay compact and don't overflow horizontally", async ({ page }) => {
   await goto(page, "/settings/rules");
-  const runRow = page.locator("table tbody tr", { has: page.getByRole("button", { name: "Show changes" }) }).first();
-  await runRow.getByRole("button", { name: "Show changes" }).click();
-
-  const firstChange = page.locator(".detail-row .txn-change").first();
-  await expect(firstChange).toBeVisible();
+  const sheet = await openChangedRun(page);
+  const firstChange = sheet.locator(".txn-change").first();
 
   // Each change row is two short lines — nowhere near a full viewport height.
   const height = await firstChange.evaluate((el) => el.getBoundingClientRect().height);
   expect(height).toBeLessThan(200);
 
-  // The whole diff panel scales with its rows, not the viewport.
-  const detail = page.locator(".detail-row td").first();
-  const rows = await page.locator(".detail-row .txn-change").count();
-  const panelHeight = await detail.evaluate((el) => el.getBoundingClientRect().height);
-  expect(panelHeight).toBeLessThan(rows * 160 + 80);
-
-  // Nothing forces the page wider than the viewport.
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
+  // Every amount ends inside the sheet.
+  const viewport = page.viewportSize()!.width;
+  const rights = await sheet
+    .locator(".txn-line .tabular")
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
+  for (const right of rights) expect(right).toBeLessThanOrEqual(viewport);
 });
 
 // A numeric field exercises the non-text value editor and the `abs_amount` mapping.
@@ -151,6 +163,5 @@ test("numeric field builds an amount comparison", async ({ page }) => {
   await expect(page.locator(".rule", { hasText: "Big spend" })).toBeVisible();
   expect(await expressionOf(page, "Big spend")).toBe("abs_amount > 100");
 
-  await page.locator(".rule", { hasText: "Big spend" }).getByRole("button", { name: "Delete rule" }).click();
-  await expect(page.locator(".rule", { hasText: "Big spend" })).toHaveCount(0);
+  await deleteRule(page, "Big spend");
 });
