@@ -18,8 +18,8 @@
   import ImportPanel from "../lib/ImportPanel.svelte";
   import FxNotice from "../lib/FxNotice.svelte";
   import Icon from "../lib/Icon.svelte";
+  import ListRow from "../lib/ListRow.svelte";
   import Sheet from "../lib/Sheet.svelte";
-  import SwipeRow from "../lib/SwipeRow.svelte";
   import { navigate } from "../lib/router.svelte";
   import { balances, refresh as refreshBalances } from "../lib/balances.svelte";
   import {
@@ -293,56 +293,42 @@
     {#each CLASSES as cls}
       {@const list = inClass(cls.key)}
       {#if list.length}
-        <section class="card acct-card">
+        <section class="card">
           <h2>{cls.label}</h2>
-          <div class="acct-list">
+          <div class="list-group">
             {#each list as a (a.account_id)}
               {@const full = byId.get(a.account_id)}
               {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
               {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
               {@const isPlaceholder =
                 full?.ownership.kind === "person" && placeholderIds.has(full.ownership.person_id)}
-              {@const ownerColor = full && people.list.length > 0 && !isPlaceholder ? ownershipColor(full.ownership) : null}
-              {@const money = formatMoney(a.value_minor, a.currency_code)}
-              <SwipeRow
-                open={openSwipe === a.account_id}
-                onopen={() => (openSwipe = a.account_id)}
-                onclose={() => {
+              <ListRow
+                title={a.name}
+                value={formatMoney(a.value_minor, a.currency_code)}
+                negative={a.value_minor < 0}
+                subtitle={subtitle(a)}
+                dot={full && people.list.length > 0 && !isPlaceholder ? ownershipColor(full.ownership) : null}
+                flag={a.excluded_from_net_worth
+                  ? "not in net worth"
+                  : paidOffPct !== null
+                    ? `${Math.round(paidOffPct)}% repaid`
+                    : remaining !== null
+                      ? `${formatMoney(remaining, a.currency_code)} left`
+                      : null}
+                muted={a.excluded_from_net_worth}
+                onclick={() => openDetail(a.account_id)}
+                swipeOpen={openSwipe === a.account_id}
+                onswipeopen={() => (openSwipe = a.account_id)}
+                onswipeclose={() => {
                   if (openSwipe === a.account_id) openSwipe = null;
                 }}
-                onfull={() => askDelete(a.account_id)}
+                onswipefull={() => askDelete(a.account_id)}
               >
                 {#snippet actions()}
                   <button type="button" class="sw-edit" onclick={() => openEdit(a.account_id)}>Edit</button>
                   <button type="button" class="sw-del" onclick={() => askDelete(a.account_id)}>Delete</button>
                 {/snippet}
-                <div class="acct" class:excluded={a.excluded_from_net_worth}>
-                  <button
-                    type="button"
-                    class="acct-tap"
-                    aria-label="{a.name}, {money}"
-                    aria-haspopup="dialog"
-                    onclick={() => openDetail(a.account_id)}
-                  >
-                    <span class="l1">
-                      <span class="name ell">{a.name}</span>
-                      <span class="value tabular" class:neg={a.value_minor < 0}>{money}</span>
-                    </span>
-                    <span class="l2">
-                      {#if ownerColor}<span class="dot" style="--c:{ownerColor}" aria-hidden="true"></span>{/if}
-                      <span class="sub ell">{subtitle(a)}</span>
-                      {#if a.excluded_from_net_worth}
-                        <span class="flag">not in net worth</span>
-                      {:else if paidOffPct !== null}
-                        <span class="flag tabular">{Math.round(paidOffPct)}% repaid</span>
-                      {:else if remaining !== null}
-                        <span class="flag tabular">{formatMoney(remaining, a.currency_code)} left</span>
-                      {/if}
-                    </span>
-                  </button>
-                  <span class="chev" aria-hidden="true"><Icon name="chevron-right" size={18} /></span>
-                </div>
-              </SwipeRow>
+              </ListRow>
             {/each}
           </div>
         </section>
@@ -367,8 +353,8 @@
     {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
     {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
     {@const label = panelLabel(a)}
-    <div class="d-head">
-      <div class="d-value tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</div>
+    <div class="sheet-summary">
+      <div class="big tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</div>
       <div class="small muted">{subtitle(a)}</div>
       {#if paidOffPct !== null || remaining !== null}
         <div class="small faint tabular">
@@ -386,7 +372,7 @@
       <li>
         <!-- Stored as the exclusion, rendered as the inclusion: a switch that is on when the
              thing is off reads backwards. `checked` = counted. -->
-        <label class="menu-switch">
+        <label class="menu-row">
           <span>Count toward net worth</span>
           <span class="switch">
             <input
@@ -483,7 +469,7 @@
   onclose={() => ((confirmDelete = null), (delError = null))}
 >
   {#if deletingRow}
-    <p class="d-warn">
+    <p class="sheet-warn">
       <strong>{deletingRow.name}</strong> and its transactions will be removed permanently.
     </p>
     {#if delError}<div class="error-banner">{delError}</div>{/if}
@@ -501,194 +487,6 @@
 </Sheet>
 
 <style>
-  /* An iOS-style list: each account is one tappable cell — name and balance, then a muted line
-     saying what it is — and everything you can do to it is one tap (or one swipe) further in.
-     The rhythm is the transaction list's, so the two pages read as one app. */
-  .acct-card {
-    padding-bottom: 6px;
-  }
-  .acct-list {
-    margin: 0 calc(-1 * var(--card-pad, 18px));
-  }
-  .acct {
-    position: relative;
-    display: flex;
-    align-items: center;
-    background: var(--surface);
-  }
-  /* The hairline is inset to where the text starts, as iOS draws it, and the last row has none. */
-  .acct::after {
-    content: "";
-    position: absolute;
-    left: var(--card-pad, 18px);
-    right: 0;
-    bottom: 0;
-    height: 1px;
-    background: var(--border);
-  }
-  :global(.acct-list > .swipe:last-child .acct::after) {
-    display: none;
-  }
-  .acct-tap {
-    all: unset;
-    box-sizing: border-box;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 58px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 3px;
-    padding: 9px 4px 9px var(--card-pad, 18px);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .acct:has(.acct-tap:active) {
-    background: var(--hover);
-  }
-  /* Only where there is a pointer to hover with: on a phone `:hover` sticks to the last row
-     tapped, long after the sheet it opened has closed. */
-  @media (hover: hover) {
-    .acct:hover {
-      background: var(--hover);
-    }
-  }
-  .acct-tap:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-  .l1,
-  .l2 {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    min-width: 0;
-  }
-  .name {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 550;
-  }
-  .value {
-    flex: none;
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .l2 {
-    align-items: center;
-    gap: 6px;
-    font-size: 12.5px;
-    color: var(--text-muted);
-  }
-  .sub {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  /* The owner is a colour and a word, like a transaction's category: the dot carries the
-     colour, the word stays legible in the text colour. */
-  .dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--c);
-  }
-  .flag {
-    flex: none;
-    font-size: 12px;
-    color: var(--text-faint);
-  }
-  .excluded .value {
-    color: var(--text-muted);
-  }
-  .chev {
-    flex: none;
-    display: flex;
-    padding: 0 calc(var(--card-pad, 18px) - 6px) 0 4px;
-    color: var(--text-faint);
-  }
-
-  /* ---- Sheets ---------------------------------------------------------------------------- */
-  .d-head {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    margin: 2px 0 16px;
-    text-align: center;
-  }
-  .d-value {
-    font-size: 26px;
-    font-weight: 680;
-    letter-spacing: -0.02em;
-  }
-  .d-warn {
-    margin: 4px 0 8px;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  .menu-list {
-    list-style: none;
-    margin: 0 0 12px;
-    padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
-  }
-  .menu-list li + li {
-    border-top: 1px solid var(--border);
-  }
-  .menu-list button,
-  .menu-switch {
-    all: unset;
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 50px;
-    padding: 0 16px;
-    font-size: 16px;
-    color: var(--text);
-    cursor: pointer;
-  }
-  .menu-list button :global(svg) {
-    color: var(--text-faint);
-  }
-  .menu-list button:active {
-    background: var(--hover);
-  }
-  .menu-list button:focus-visible,
-  .menu-switch:has(input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-  .menu-list .danger {
-    justify-content: center;
-    color: var(--negative);
-  }
-  .menu-switch {
-    justify-content: space-between;
-  }
-  /* A sheet is moved to <body>, out of the page's `main` size container, and these panels lay
-     themselves out with `@container main` queries. Without one of their own they would size to
-     nothing and take their widest layout inside a phone-width sheet. */
-  .sheet-main {
-    container: main / inline-size;
-  }
-  .btn-block {
-    width: 100%;
-    justify-content: center;
-  }
-  :global(.swipe) .sw-edit {
-    background: color-mix(in srgb, var(--text) 42%, var(--bg));
-  }
-  :global(.swipe) .sw-del {
-    background: var(--negative);
-  }
-
   .attribute-banner {
     display: flex;
     align-items: center;
@@ -703,10 +501,5 @@
   .col {
     display: flex;
     flex-direction: column;
-  }
-  .ell {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>

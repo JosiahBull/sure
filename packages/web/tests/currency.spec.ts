@@ -20,7 +20,7 @@ async function goto(page: Page, route: string) {
 }
 
 /** Every money figure on the accounts page, which lists one account per currency in the seed. */
-const accountFigures = (page: Page) => page.locator(".acct .tabular");
+const accountFigures = (page: Page) => page.locator(".lr .tabular");
 
 async function setBaseCurrency(page: Page, code: string) {
   await goto(page, "/settings/preferences");

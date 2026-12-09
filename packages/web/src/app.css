@@ -465,6 +465,162 @@ label.field {
   background: var(--knob-on);
 }
 
+/* ---- iOS-style lists ---------------------------------------------------------------------- */
+/* A list of things (accounts, people, categories…): one `ListRow` per thing, edge to edge
+   inside its card, with inset hairlines between. Everything you can do to a thing is a tap (a
+   sheet) or a swipe away, never a row of buttons. */
+.list-group {
+  --list-pad: var(--card-pad, 18px);
+  margin: 0 calc(-1 * var(--list-pad));
+}
+.card:has(> .list-group:last-child) {
+  padding-bottom: 6px;
+}
+.list-group > :last-child .lr::after,
+.list-group > .lr:last-child::after {
+  display: none;
+}
+/* The same list inside a sheet: a rounded, bordered group like a `.menu-list`, not edge to edge. */
+.list-group.inset {
+  --list-pad: 16px;
+  margin: 0 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+
+/* The grouped menu a sheet (or a settings page) is made of: rounded groups of full-width lines,
+   each a link, a button, a switch, or a label with its control on the right. */
+.menu-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.menu-list li + li {
+  border-top: 1px solid var(--border);
+}
+.menu-list > li > :is(a, button),
+.menu-list .menu-row {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  font-size: 16px;
+  color: var(--text);
+  cursor: pointer;
+}
+.menu-list .menu-row {
+  justify-content: space-between;
+  cursor: default;
+}
+label.menu-row {
+  cursor: pointer;
+}
+.menu-list > li > :is(a, button) svg {
+  color: var(--text-faint);
+}
+.menu-list > li > :is(a, button):active {
+  background: var(--hover);
+}
+.menu-list > li > :is(a, button):focus-visible,
+.menu-list .menu-row:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.menu-list > li > :is(a, button):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.menu-list .danger {
+  justify-content: center;
+  color: var(--negative);
+}
+/* A line's secondary text: a current value, a hint. */
+.menu-list .menu-detail {
+  margin-left: auto;
+  font-size: 15px;
+  color: var(--text-muted);
+}
+/* A control at the end of a line (a select, a segmented control) keeps its own font size. */
+.menu-row > :is(.select, select) {
+  width: auto;
+  max-width: 60%;
+}
+/* What a menu group is about, under it, as iOS footnotes a settings group. */
+.menu-note {
+  margin: -6px 4px 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.menu-caption {
+  margin: 0 4px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* A person's or merchant's initial on their colour, leading a row. */
+.avatar {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 650;
+  color: #fff;
+}
+
+/* Revealed by swiping a row left. */
+.sw-edit {
+  background: color-mix(in srgb, var(--text) 42%, var(--bg));
+}
+.sw-del {
+  background: var(--negative);
+}
+
+.btn-block {
+  width: 100%;
+  justify-content: center;
+}
+/* A sheet is moved to <body>, out of the page's `main` size container, and the panels and forms
+   inside one lay themselves out with `@container main` queries. This gives them one. */
+.sheet-main {
+  container: main / inline-size;
+}
+/* The summary at the top of an item's sheet: its headline figure, and what it is. */
+.sheet-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 2px 0 16px;
+  text-align: center;
+}
+.sheet-summary .big {
+  font-size: 26px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.sheet-warn {
+  margin: 4px 0 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Table ----------------------------------------------------------------- */
 .table {
   width: 100%;

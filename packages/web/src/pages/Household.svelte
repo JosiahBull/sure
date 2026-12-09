@@ -2,6 +2,9 @@
   import { onMount } from "svelte";
   import { api } from "../lib/api";
   import { people, refresh, personColor, initials, placeholders, type Person } from "../lib/people.svelte";
+  import DeleteSheet from "../lib/DeleteSheet.svelte";
+  import ListRow from "../lib/ListRow.svelte";
+  import Sheet from "../lib/Sheet.svelte";
 
   let error = $state<string | null>(null);
   let loading = $state(true);
@@ -9,6 +12,8 @@
   let editing = $state<number | null>(null);
   let confirmDelete = $state<number | null>(null);
   let delError = $state<string | null>(null);
+  let delBusy = $state(false);
+  let openSwipe = $state<number | null>(null);
 
   // A small fixed palette rather than a colour picker: these show up as chart series and
   // badges next to money, so they need to stay legible on both themes.
@@ -55,6 +60,7 @@
   }
 
   function startEdit(p: Person) {
+    openSwipe = null;
     editing = p.id;
     ef = { name: p.name, color: p.color ?? personColor(p) };
     showAdd = false;
@@ -78,6 +84,7 @@
   }
 
   function askDelete(id: number) {
+    openSwipe = null;
     confirmDelete = id;
     delError = null;
     editing = null;
@@ -85,7 +92,9 @@
 
   async function del(id: number) {
     delError = null;
+    delBusy = true;
     const { error: e } = await api.DELETE("/api/people/{id}", { params: { path: { id } } });
+    delBusy = false;
     if (e) {
       // 409 while accounts are still attributed to them — the message names those accounts.
       delError =
@@ -95,6 +104,11 @@
     confirmDelete = null;
     load();
   }
+
+  const editingPerson = $derived(editing === null ? null : (people.list.find((p) => p.id === editing) ?? null));
+  const deletingPerson = $derived(
+    confirmDelete === null ? null : (people.list.find((p) => p.id === confirmDelete) ?? null),
+  );
 </script>
 
 <div class="row spread wrap" style="margin-bottom:14px;gap:10px">
@@ -105,12 +119,8 @@
       lands.
     </div>
   </div>
-  <button class="btn btn-primary btn-sm" onclick={() => (showAdd ? (showAdd = false) : openAdd())}>
-    {showAdd ? "Close" : "+ Add person"}
-  </button>
+  <button class="btn btn-primary btn-sm" onclick={openAdd}>+ Add person</button>
 </div>
-
-{#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
 
 {#if placeholders().length > 0}
   <div class="placeholder-banner small">
@@ -120,161 +130,107 @@
   </div>
 {/if}
 
-{#if showAdd}
-  <section class="card" style="margin-bottom:14px">
-    <h2>Add someone</h2>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
-      <label class="field"
-        >Name
-        <input class="input" bind:value={af.name} placeholder="e.g. Sam" />
-      </label>
-      <div class="field">
-        <span>Colour</span>
-        <div class="swatches">
-          {#each SWATCHES as c}
-            <button
-              class="swatch"
-              class:selected={af.color === c}
-              style="background:{c}"
-              aria-label="Use colour {c}"
-              aria-pressed={af.color === c}
-              onclick={() => (af.color = c)}
-            ></button>
-          {/each}
-        </div>
+{#snippet fields(f: Form)}
+  <div class="grid" style="grid-template-columns:1fr;gap:12px">
+    <label class="field"
+      >Name
+      <input class="input" bind:value={f.name} placeholder="e.g. Sam" />
+    </label>
+    <div class="field">
+      <span>Colour</span>
+      <div class="swatches">
+        {#each SWATCHES as c}
+          <button
+            type="button"
+            class="swatch"
+            class:selected={f.color === c}
+            style="background:{c}"
+            aria-label="Use colour {c}"
+            aria-pressed={f.color === c}
+            onclick={() => (f.color = c)}
+          ></button>
+        {/each}
       </div>
     </div>
-    <div class="row" style="gap:8px;justify-content:flex-end;margin-top:14px">
-      <button class="btn btn-sm" onclick={() => (showAdd = false)}>Cancel</button>
-      <button class="btn btn-primary btn-sm" onclick={addPerson} disabled={!af.name.trim()}>
-        Add
-      </button>
-    </div>
-  </section>
-{/if}
+  </div>
+{/snippet}
 
 {#if loading}
   <div class="row" style="justify-content:center;padding:40px"><span class="spinner"></span></div>
 {:else}
+  {#if error && !showAdd && editing === null}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
   <section class="card">
-    <div class="card-title">
-      <h2 style="margin-bottom:0">People · {people.list.length}</h2>
-    </div>
+    <h2>People · {people.list.length}</h2>
     {#if people.list.length === 0}
       <div class="empty">Nobody yet — add the two of you to start attributing accounts.</div>
     {:else}
-      <div class="scroll-x">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>Person</th>
-            <th style="text-align:right">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each people.list as p (p.id)}
-            <tr>
-              <td>
-                <div class="row" style="gap:10px;min-width:0">
-                  <span class="avatar" style="background:{personColor(p)}">{initials(p.name)}</span>
-                  <span class="ell">{p.name}</span>
-                  {#if p.placeholder}<span class="badge">Placeholder</span>{/if}
-                </div>
-              </td>
-              <td>
-                <div class="row" style="gap:6px;justify-content:flex-end">
-                  <button
-                    class="btn btn-sm"
-                    onclick={() => (editing === p.id ? (editing = null) : startEdit(p))}
-                  >
-                    {editing === p.id ? "Close" : "Edit"}
-                  </button>
-                  <button
-                    class="btn btn-sm btn-danger"
-                    aria-label="Remove {p.name}"
-                    onclick={() => askDelete(p.id)}>✕</button
-                  >
-                </div>
-              </td>
-            </tr>
-            {#if confirmDelete === p.id}
-              <tr>
-                <td colspan="2" style="border-bottom:none">
-                  <div class="confirm">
-                    <div class="small">
-                      Remove <strong>{p.name}</strong> from the household? Accounts attributed to
-                      them have to be re-attributed first.
-                    </div>
-                    {#if delError}
-                      <div class="error-banner" style="margin-top:8px">{delError}</div>
-                    {/if}
-                    <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px">
-                      <button class="btn btn-sm" onclick={() => (confirmDelete = null)}>
-                        Cancel
-                      </button>
-                      <button class="btn btn-sm btn-danger" onclick={() => del(p.id)}>Remove</button>
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            {/if}
-            {#if editing === p.id}
-              <tr>
-                <td colspan="2" style="border-bottom:none">
-                  <div class="edit-panel">
-                    <div
-                      class="grid"
-                      style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px"
-                    >
-                      <label class="field"
-                        >Name
-                        <input class="input" bind:value={ef.name} />
-                      </label>
-                      <div class="field">
-                        <span>Colour</span>
-                        <div class="swatches">
-                          {#each SWATCHES as c}
-                            <button
-                              class="swatch"
-                              class:selected={ef.color === c}
-                              style="background:{c}"
-                              aria-label="Use colour {c}"
-                              aria-pressed={ef.color === c}
-                              onclick={() => (ef.color = c)}
-                            ></button>
-                          {/each}
-                        </div>
-                      </div>
-                    </div>
-                    <div class="row" style="gap:8px;justify-content:flex-end;margin-top:12px">
-                      <button class="btn btn-sm" onclick={() => (editing = null)}>Cancel</button>
-                      <button
-                        class="btn btn-primary btn-sm"
-                        onclick={() => saveEdit(p)}
-                        disabled={!ef.name.trim()}
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
+      <div class="list-group">
+        {#each people.list as p (p.id)}
+          <ListRow
+            title={p.name}
+            subtitle={p.placeholder ? "Placeholder — rename, or re-attribute their accounts" : undefined}
+            muted={p.placeholder}
+            onclick={() => startEdit(p)}
+            swipeOpen={openSwipe === p.id}
+            onswipeopen={() => (openSwipe = p.id)}
+            onswipeclose={() => {
+              if (openSwipe === p.id) openSwipe = null;
+            }}
+            onswipefull={() => askDelete(p.id)}
+          >
+            {#snippet leading()}
+              <span class="avatar" style="background:{personColor(p)}">{initials(p.name)}</span>
+            {/snippet}
+            {#snippet actions()}
+              <button type="button" class="sw-edit" onclick={() => startEdit(p)}>Edit</button>
+              <button type="button" class="sw-del" onclick={() => askDelete(p.id)}>Remove</button>
+            {/snippet}
+          </ListRow>
+        {/each}
       </div>
     {/if}
   </section>
-
 {/if}
 
+<Sheet open={showAdd} title="Add someone" closeLabel="Cancel" onclose={() => (showAdd = false)}>
+  {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
+  {@render fields(af)}
+  {#snippet footer()}
+    <button type="button" class="btn btn-primary btn-block" onclick={addPerson} disabled={!af.name.trim()}>Add</button>
+  {/snippet}
+</Sheet>
+
+<Sheet open={editingPerson !== null} title="Edit person" closeLabel="Cancel" onclose={() => (editing = null)}>
+  {#if editingPerson}
+    {@const p = editingPerson}
+    {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
+    {@render fields(ef)}
+    <ul class="menu-list" style="margin-top:16px">
+      <li><button type="button" class="danger" onclick={() => askDelete(p.id)}>Remove from household</button></li>
+    </ul>
+  {/if}
+  {#snippet footer()}
+    <button
+      type="button"
+      class="btn btn-primary btn-block"
+      onclick={() => editingPerson && saveEdit(editingPerson)}
+      disabled={!ef.name.trim()}>Save</button
+    >
+  {/snippet}
+</Sheet>
+
+<DeleteSheet
+  verb="Remove"
+  noun="person"
+  name={deletingPerson?.name ?? null}
+  note="They leave the household. Any accounts still attributed to them have to be re-attributed first."
+  error={delError}
+  busy={delBusy}
+  onconfirm={() => confirmDelete !== null && del(confirmDelete)}
+  onclose={() => ((confirmDelete = null), (delError = null))}
+/>
+
 <style>
-  .ell {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .placeholder-banner {
     margin-bottom: 14px;
     padding: 12px 14px;
@@ -283,28 +239,17 @@
     background: color-mix(in srgb, var(--accent) 6%, transparent);
     color: var(--text-muted);
   }
-  .avatar {
-    flex: 0 0 auto;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    font-weight: 650;
-    color: #fff;
-  }
   .swatches {
     display: flex;
-    gap: 6px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .swatch {
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     border: 2px solid transparent;
+    box-shadow: inset 0 0 0 2px var(--bg-elev, var(--surface));
     cursor: pointer;
     padding: 0;
   }
@@ -314,17 +259,5 @@
   .swatch:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-  }
-  .confirm {
-    padding: 12px;
-    border: 1px solid color-mix(in srgb, var(--negative) 32%, var(--border));
-    border-radius: var(--r);
-    background: color-mix(in srgb, var(--negative) 6%, transparent);
-  }
-  .edit-panel {
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface-2);
   }
 </style>

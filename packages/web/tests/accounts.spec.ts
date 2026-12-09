@@ -20,7 +20,7 @@ test("deleting an account asks for confirmation first, and Cancel keeps it", asy
   await expect(confirm).toContainText("will be removed permanently");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(page.locator(".acct", { hasText: "Sharesies (US)" })).toBeVisible();
+  await expect(page.locator(".lr", { hasText: "Sharesies (US)" })).toBeVisible();
 });
 
 test("an asset with secured debts is blocked from deletion, naming the debts", async ({ page }) => {
@@ -33,7 +33,7 @@ test("an asset with secured debts is blocked from deletion, naming the debts", a
   const banner = confirm.locator(".error-banner");
   await expect(banner).toContainText("Unlink or delete the debt secured against this account first");
   await expect(banner).toContainText("Home Loan"); // the secured debt is named
-  await expect(page.locator(".acct", { hasText: "Family Home" })).toBeVisible();
+  await expect(page.locator(".lr", { hasText: "Family Home" })).toBeVisible();
 });
 
 test("Institution shows for banks but not shares (which use a broker)", async ({ page }) => {
@@ -119,13 +119,13 @@ test("excluding an account drops it out of the Net worth figure, but keeps it li
   const figure = async () =>
     Number((await header.locator("strong").innerText()).replace(/[^0-9.-]/g, ""));
 
-  const row = page.locator(".acct", { hasText: "Family Home" });
+  const row = page.locator(".lr", { hasText: "Family Home" });
   const before = await figure();
   const sheet = await openAccount(page, "Family Home");
   // The input is `opacity: 0` behind its track, so click the label — which is what a person
   // does anyway. Assertions still read the checkbox, since that is the state that matters.
   const toggle = sheet.getByRole("checkbox", { name: "Count Family Home toward net worth" });
-  const label = sheet.locator("label.menu-switch");
+  const label = sheet.locator("label.menu-row");
   await expect(toggle).toBeChecked();
 
   await label.click();
@@ -154,16 +154,16 @@ test("the account list is a plain list: each row is one tap target and fits a sm
   // long name decided where the balance went and the switch could land on the badges.
   await page.setViewportSize({ width: 320, height: 874 });
   await goto(page, "/settings/accounts");
-  const rows = await page.locator(".acct").evaluateAll((els) =>
+  const rows = await page.locator(".lr").evaluateAll((els) =>
     els.map((row) => {
       const right = row.getBoundingClientRect().right;
-      const name = row.querySelector(".name")!;
+      const name = row.querySelector(".lr-title")!;
       return {
         name: name.textContent!.trim(),
         // The row's own tap target, and nothing else to hit inside it.
         controls: row.querySelectorAll("button, input, select, a").length,
         balanceBesideName:
-          Math.abs(row.querySelector(".value")!.getBoundingClientRect().top - name.getBoundingClientRect().top) < 4,
+          Math.abs(row.querySelector(".lr-value")!.getBoundingClientRect().top - name.getBoundingClientRect().top) < 4,
         nameCut: name.scrollWidth > name.clientWidth,
         overflows: [...row.querySelectorAll("*")].some((el) => {
           const b = el.getBoundingClientRect();
@@ -180,7 +180,7 @@ test("the account list is a plain list: each row is one tap target and fits a sm
 
 test("an account row swipes to reveal Edit and Delete, as a transaction does", async ({ page }) => {
   await goto(page, "/settings/accounts");
-  const row = page.locator(".acct", { hasText: "Savings" });
+  const row = page.locator(".lr", { hasText: "Savings" });
   const box = (await row.boundingBox())!;
   const y = box.y + box.height / 2;
   await page.mouse.move(box.x + box.width - 30, y);

@@ -138,10 +138,7 @@ async function stubDiscovery(
 async function openAkahuConnect(page: Page) {
   await page.goto("/#/settings/providers");
   await page.waitForLoadState("networkidle");
-  await page
-    .locator(".cat-card", { hasText: "Akahu" })
-    .getByRole("button", { name: "Find accounts" })
-    .click();
+  await page.getByRole("button", { name: "Akahu: Find accounts" }).click();
   await expect(page.getByRole("dialog", { name: "Connect Akahu" })).toBeVisible();
 }
 

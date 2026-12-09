@@ -3,6 +3,9 @@
   import { api, formatDate, formatMoney, type Schemas } from "../lib/api";
   import { categoryOptions, qualifiedName } from "../lib/categories";
   import RuleGroup from "../lib/rules/RuleGroup.svelte";
+  import ListRow from "../lib/ListRow.svelte";
+  import Sheet from "../lib/Sheet.svelte";
+  import DeleteSheet from "../lib/DeleteSheet.svelte";
   import {
     emit,
     parse,
@@ -56,7 +59,14 @@
   let preview = $state<Schemas["RulePreview"] | null>(null);
   let previewError = $state(false);
 
-  // Audit-log expandable diff: which run is open, and a lazy cache of its changes.
+  // The rule whose sheet is open, the one awaiting a delete confirmation, and the swiped row.
+  let detail = $state<number | null>(null);
+  let confirmDelete = $state<number | null>(null);
+  let delBusy = $state(false);
+  let openSwipe = $state<number | null>(null);
+  let running = $state(false);
+
+  // Audit-log diff: which run's sheet is open, and a lazy cache of its changes.
   type AppDetail = Schemas["RuleApplicationDetail"];
   let openRun = $state<number | null>(null);
   let runDetails = $state<Record<number, AppDetail[]>>({});
@@ -64,6 +74,11 @@
   const merchName = $derived(new Map(merchants.map((m) => [m.id, m.name])));
   const acctName = $derived(new Map(accounts.map((a) => [a.id, a.name])));
   const ruleName = $derived(new Map(rules.map((r) => [r.id, r.name])));
+  const detailRule = $derived(detail === null ? null : (rules.find((r) => r.id === detail) ?? null));
+  const deletingRule = $derived(
+    confirmDelete === null ? null : (rules.find((r) => r.id === confirmDelete) ?? null),
+  );
+  const openRunRow = $derived(openRun === null ? null : (runs.find((r) => r.id === openRun) ?? null));
 
   const refs = $derived<BuilderRefs>({
     categories: categories.map((c) => ({ id: c.id, name: c.name })),
@@ -141,6 +156,8 @@
   }
 
   function openEdit(r: Rule) {
+    openSwipe = null;
+    detail = null;
     editId = r.id;
     form = {
       name: r.name,
@@ -229,7 +246,30 @@
     return p ? humanize(p, refs) : "Custom conditions";
   }
 
-  const toggleRun = (id: number) => (openRun = openRun === id ? null : id);
+  /** What a rule does, in words: "Groceries", "merchant Countdown", "exclude from cashflow". */
+  function actionsOf(r: Rule): string[] {
+    const out: string[] = [];
+    if (r.set_category_id) out.push(catLabel(r.set_category_id));
+    if (r.set_merchant_id) out.push(`merchant ${merchName.get(r.set_merchant_id) ?? "?"}`);
+    if (r.set_counterparty_account_id) out.push(`to ${acctName.get(r.set_counterparty_account_id) ?? "?"}`);
+    if (r.set_exclude_from_cashflow != null)
+      out.push(r.set_exclude_from_cashflow ? "exclude from cashflow" : "include in cashflow");
+    return out;
+  }
+
+  // An automatic run has no rule_id (it evaluates the whole enabled set), so it has to be named
+  // before the rule_id branch — otherwise it reads "Deleted rule", which is what a run of a
+  // since-deleted single rule is.
+  function runLabel(run: Schemas["RuleRun"]): string {
+    switch (run.kind) {
+      case "all":
+        return "All rules";
+      case "auto":
+        return "Automatic, after new transactions";
+      case "single":
+        return run.rule_id != null ? (ruleName.get(run.rule_id) ?? `Rule #${run.rule_id}`) : "Deleted rule";
+    }
+  }
   // Qualified with its ancestors — at three levels a bare "Power" doesn't say which branch.
   const catLabel = (id: number | null | undefined) =>
     id == null ? "none" : (qualifiedName(categories, id) || `#${id}`);
@@ -237,7 +277,10 @@
     id == null ? "none" : (merchName.get(id) ?? `#${id}`);
 
   async function runRule(id: number) {
+    openSwipe = null;
+    running = true;
     const { data } = await api.POST("/api/rules/{id}/run", { params: { path: { id } } });
+    running = false;
     if (data) notice = `Matched ${data.matched}, changed ${data.changed}.`;
     load();
   }
@@ -246,14 +289,23 @@
     if (data) notice = `Ran all rules — changed ${data.changed}.`;
     load();
   }
+  function askDelete(id: number) {
+    openSwipe = null;
+    detail = null;
+    confirmDelete = id;
+  }
   async function del(id: number) {
+    delBusy = true;
     await api.DELETE("/api/rules/{id}", { params: { path: { id } } });
+    delBusy = false;
+    confirmDelete = null;
     if (editId === id) showForm = false;
     load();
   }
   async function undo(runId: number) {
     await api.POST("/api/rules/runs/{run_id}/undo", { params: { path: { run_id: runId } } });
     notice = "Run undone.";
+    openRun = null;
     load();
   }
 </script>
@@ -262,34 +314,124 @@
   <h1 style="font-size:20px">Rules</h1>
   <div class="row" style="gap:8px">
     <button class="btn btn-sm" onclick={runAll} disabled={rules.length === 0}>Run all</button>
-    <button class="btn btn-primary btn-sm" onclick={showForm ? () => (showForm = false) : openCreate}>
-      {showForm ? "Close" : "+ New rule"}
-    </button>
+    <button class="btn btn-primary btn-sm" onclick={openCreate}>+ New rule</button>
   </div>
 </div>
 
-{#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
 {#if notice}<div class="badge" style="margin-bottom:12px">{notice}</div>{/if}
 
-{#if showForm}
-  <section class="card" style="margin-bottom:14px">
-    <div class="row spread wrap" style="gap:10px;margin-bottom:14px">
-      <h2>{editId == null ? "New rule" : "Edit rule"}</h2>
-      <div class="row" style="gap:8px">
-        <button class="btn btn-sm" onclick={() => (showForm = false)}>Cancel</button>
-        <button class="btn btn-primary btn-sm" onclick={save}>{editId == null ? "Create rule" : "Save changes"}</button>
-      </div>
+<section class="card" style="margin-bottom:14px">
+  <h2>Rules · {rules.length}</h2>
+  {#if rules.length === 0}
+    <div class="empty">No rules yet.</div>
+  {:else}
+    <div class="list-group">
+      {#each rules as r (r.id)}
+        <!-- Conditions only: a rule's name already says what it does ("… → Groceries"), and its
+             sheet spells out both. -->
+        <div class="rule">
+          <ListRow
+            title={r.name}
+            subtitle={summaryOf(r)}
+            flag={r.enabled ? null : "Off"}
+            muted={!r.enabled}
+            onclick={() => ((openSwipe = null), (detail = r.id))}
+            swipeOpen={openSwipe === r.id}
+            onswipeopen={() => (openSwipe = r.id)}
+            onswipeclose={() => {
+              if (openSwipe === r.id) openSwipe = null;
+            }}
+            onswipefull={() => askDelete(r.id)}
+          >
+            {#snippet actions()}
+              <button type="button" class="sw-edit" onclick={() => openEdit(r)}>Edit</button>
+              <button type="button" class="sw-del" onclick={() => askDelete(r.id)}>Delete</button>
+            {/snippet}
+          </ListRow>
+        </div>
+      {/each}
     </div>
+  {/if}
+</section>
 
+<section class="card audit">
+  <h2>Audit log</h2>
+  {#if runs.length === 0}
+    <div class="empty">Runs will appear here.</div>
+  {:else}
+    <div class="list-group">
+      {#each runs.slice(0, 25) as run (run.id)}
+        <ListRow
+          title={runLabel(run)}
+          value={run.changed > 0 ? `${run.changed} changed` : undefined}
+          subtitle={`Matched ${run.matched}` + (run.undone ? " · undone" : "")}
+          flag={formatDate(run.created_at)}
+          muted={run.undone}
+          onclick={() => (openRun = run.id)}
+        />
+      {/each}
+    </div>
+  {/if}
+</section>
+
+<!-- A rule: everything you can do to it. -->
+<Sheet open={detailRule !== null} title={detailRule?.name ?? ""} onclose={() => (detail = null)}>
+  {#if detailRule}
+    {@const r = detailRule}
+    {@const does = actionsOf(r)}
+    <ul class="menu-list">
+      <li>
+        <label class="menu-row">
+          <span>Enabled</span>
+          <span class="switch">
+            <input
+              type="checkbox"
+              checked={r.enabled}
+              onchange={() => toggleEnabled(r)}
+              aria-label="Enable {r.name}"
+            />
+            <span class="track"></span>
+          </span>
+        </label>
+      </li>
+    </ul>
+    <h3 class="menu-caption">When</h3>
+    <p class="rule-text">{summaryOf(r)}</p>
+    <h3 class="menu-caption">Then</h3>
+    <p class="rule-text">
+      {does.length ? does.join(" · ") : "Nothing — this rule sets no fields."}
+      {#if r.stop_on_match}<br /><span class="muted">Later rules are skipped.</span>{/if}
+      {#if r.overwrite_manual}<br /><span class="muted">Overwrites fields you set by hand.</span>{/if}
+    </p>
+    <ul class="menu-list">
+      <li>
+        <button type="button" disabled={running} onclick={() => runRule(r.id)}>
+          {running ? "Running…" : "Run now"}
+        </button>
+      </li>
+      <li><button type="button" onclick={() => openEdit(r)}>Edit rule</button></li>
+    </ul>
+    <ul class="menu-list">
+      <li><button type="button" class="danger" onclick={() => askDelete(r.id)}>Delete rule</button></li>
+    </ul>
+  {/if}
+</Sheet>
+
+<!-- The editor. -->
+<Sheet
+  open={showForm}
+  title={editId == null ? "New rule" : "Edit rule"}
+  closeLabel="Cancel"
+  onclose={() => (showForm = false)}
+>
+  <div class="sheet-main">
+    {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
     <label class="field" style="margin-bottom:14px">
       Name
       <input class="input" bind:value={form.name} placeholder="Groceries" />
     </label>
 
-    <div class="section-label">
-      <span>When a transaction matches</span>
-    </div>
-
+    <div class="section-label">When a transaction matches</div>
     {#if unparsed}
       <div class="notice">
         These conditions were set up outside the visual builder, so they're not shown here.
@@ -314,186 +456,144 @@
     </div>
 
     <div class="section-label">Then apply</div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
-      <label class="field">Set category
-        <select class="select" bind:value={form.set_category_id}>
-          <option value="">— leave as is —</option>
-          {#each categoryOptions(categories) as o}<option value={o.id}>{o.label}</option>{/each}
-        </select>
-      </label>
-      <label class="field">Set merchant
-        <select class="select" bind:value={form.set_merchant_id}>
-          <option value="">— leave as is —</option>
-          {#each merchants as m}<option value={m.id}>{m.name}</option>{/each}
-        </select>
-      </label>
-      <!-- Where the money went, when the other side is an account rather than a payee. The
-           case this is for recurs forever — a mortgage charges its interest every fortnight —
-           which is why it is a standing rule and not a one-off bulk edit. -->
-      <label class="field">Money went to
-        <select class="select" bind:value={form.set_counterparty_account_id}>
-          <option value="">— leave as is —</option>
-          {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
-        </select>
-      </label>
-      <label class="field">Exclude From Cashflow
-        <select class="select" bind:value={form.set_exclude_from_cashflow}>
-          <option value="">— leave as is —</option>
-          <option value="true">Exclude From Cashflow</option>
-          <option value="false">Include In Cashflow</option>
-        </select>
-      </label>
+    <ul class="menu-list">
+      <li>
+        <label class="menu-row">
+          <span>Category</span>
+          <select class="select" bind:value={form.set_category_id}>
+            <option value="">Leave as is</option>
+            {#each categoryOptions(categories) as o}<option value={o.id}>{o.label}</option>{/each}
+          </select>
+        </label>
+      </li>
+      <li>
+        <label class="menu-row">
+          <span>Merchant</span>
+          <select class="select" bind:value={form.set_merchant_id}>
+            <option value="">Leave as is</option>
+            {#each merchants as m}<option value={m.id}>{m.name}</option>{/each}
+          </select>
+        </label>
+      </li>
+      <!-- Where the money went, when the other side is an account rather than a payee. The case
+           this is for recurs forever — a mortgage charges its interest every fortnight — which is
+           why it is a standing rule and not a one-off bulk edit. -->
+      <li>
+        <label class="menu-row">
+          <span>Money went to</span>
+          <select class="select" bind:value={form.set_counterparty_account_id}>
+            <option value="">Leave as is</option>
+            {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+          </select>
+        </label>
+      </li>
+      <li>
+        <label class="menu-row">
+          <span>Cashflow</span>
+          <select class="select" bind:value={form.set_exclude_from_cashflow}>
+            <option value="">Leave as is</option>
+            <option value="true">Exclude</option>
+            <option value="false">Include</option>
+          </select>
+        </label>
+      </li>
+    </ul>
+
+    <ul class="menu-list">
+      {#each [
+        { key: "overwrite_manual", label: "Overwrite manual edits" },
+        { key: "stop_on_match", label: "Stop on match" },
+        { key: "enabled", label: "Enabled" },
+      ] as const as sw (sw.key)}
+        <li>
+          <label class="menu-row">
+            <span>{sw.label}</span>
+            <span class="switch">
+              <input type="checkbox" bind:checked={form[sw.key]} />
+              <span class="track"></span>
+            </span>
+          </label>
+        </li>
+      {/each}
+    </ul>
+  </div>
+  {#snippet footer()}
+    <button type="button" class="btn btn-primary btn-block" onclick={save}>
+      {editId == null ? "Create rule" : "Save changes"}
+    </button>
+  {/snippet}
+</Sheet>
+
+<!-- A run from the audit log: what it changed, and undoing it. -->
+<Sheet open={openRunRow !== null} title={openRunRow ? runLabel(openRunRow) : ""} onclose={() => (openRun = null)}>
+  {#if openRunRow}
+    {@const run = openRunRow}
+    <div class="sheet-summary">
+      <div class="big tabular">{run.changed} changed</div>
+      <div class="small muted">Matched {run.matched} · {formatDate(run.created_at)}</div>
     </div>
-
-    <div class="row wrap" style="gap:16px;margin-top:14px">
-      <label class="switch"><input type="checkbox" bind:checked={form.overwrite_manual} /><span class="track"></span><span>Overwrite manual</span></label>
-      <label class="switch"><input type="checkbox" bind:checked={form.stop_on_match} /><span class="track"></span><span>Stop on match</span></label>
-      <label class="switch"><input type="checkbox" bind:checked={form.enabled} /><span class="track"></span><span>Enabled</span></label>
-    </div>
-  </section>
-{/if}
-
-<section class="card" style="margin-bottom:14px">
-  <h2>Active rules</h2>
-  {#if rules.length === 0}
-    <div class="empty">No rules yet.</div>
-  {:else}
-    {#each rules as r (r.id)}
-      <div class="rule" class:off={!r.enabled}>
-        <div class="rule-head">
-          <div class="rule-name">
-            <strong>{r.name}</strong>
-            {#if r.set_category_id}<span class="badge" style="margin-left:6px">→ {catLabel(r.set_category_id)}</span>{/if}
-            {#if r.set_merchant_id}<span class="badge" style="margin-left:6px">merchant: {merchName.get(r.set_merchant_id) ?? "?"}</span>{/if}
-            {#if r.set_counterparty_account_id}<span class="badge" style="margin-left:6px">→ {acctName.get(r.set_counterparty_account_id) ?? "?"}</span>{/if}
-            {#if r.set_exclude_from_cashflow != null}<span class="badge" style="margin-left:6px">{r.set_exclude_from_cashflow ? "exclude from cashflow" : "include in cashflow"}</span>{/if}
-            {#if !r.enabled}<span class="badge" style="margin-left:6px">disabled</span>{/if}
-          </div>
-          <div class="row rule-actions" style="gap:6px">
-            <label class="switch" title="Enabled"><input type="checkbox" checked={r.enabled} onchange={() => toggleEnabled(r)} /><span class="track"></span></label>
-            <button class="btn btn-sm" onclick={() => openEdit(r)}>Edit</button>
-            <button class="btn btn-sm" onclick={() => runRule(r.id)}>Run</button>
-            <button class="btn btn-sm btn-danger" onclick={() => del(r.id)} title="Delete" aria-label="Delete rule">✕</button>
-          </div>
-        </div>
-        <div class="summary muted small">{summaryOf(r)}</div>
-      </div>
-    {/each}
-  {/if}
-</section>
-
-<section class="card">
-  <h2>Audit log</h2>
-  {#if runs.length === 0}
-    <div class="empty">Runs will appear here.</div>
-  {:else}
-    <div class="scroll-x">
-    <table class="table">
-      <thead><tr><th>When</th><th>Rule</th><th>Matched</th><th>Changed</th><th></th></tr></thead>
-      <tbody>
-        {#each runs.slice(0, 25) as run (run.id)}
-          {@const expandable = run.changed > 0}
-          <!-- Whole row toggles the diff; the caret button is the keyboard-accessible control. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-          <tr
-            class:has-detail={openRun === run.id}
-            class:clickable={expandable}
-            onclick={() => expandable && toggleRun(run.id)}
-          >
-            <td class="faint small">
-              {#if expandable}
-                <button
-                  class="caret-btn"
-                  class:open={openRun === run.id}
-                  onclick={(e) => { e.stopPropagation(); toggleRun(run.id); }}
-                  aria-expanded={openRun === run.id}
-                  aria-label="Show changes"
-                >▸</button>
-              {/if}
-              <!-- Wrapped so the visual suite can mask it: `created_at` is stamped by the
-                   database's own clock, so it is the one thing on this page that can't be
-                   pinned to a fixed date. -->
-              <span class="run-when">{formatDate(run.created_at)}</span>
-            </td>
-            <td>
-              <!-- An automatic run has no rule_id (it evaluates the whole enabled set), so it
-                   has to be named before the rule_id branch below — otherwise it falls through
-                   to "Deleted rule", which is what a run of a since-deleted single rule is. -->
-              {#if run.kind === "all"}All rules
-              {:else if run.kind === "auto"}Automatic, after new transactions
-              {:else if run.rule_id != null}{ruleName.get(run.rule_id) ?? `Rule #${run.rule_id}`}
-              {:else}Deleted rule{/if}
-            </td>
-            <td class="tabular">{run.matched}</td>
-            <td class="tabular">{run.changed}</td>
-            <td style="text-align:right">
-              {#if run.undone}
-                <span class="badge">undone</span>
-              {:else if run.changed > 0}
-                <button class="btn btn-sm" onclick={(e) => { e.stopPropagation(); undo(run.id); }}>Undo</button>
-              {/if}
-            </td>
-          </tr>
-          {#if openRun === run.id}
-            <tr class="detail-row">
-              <td colspan="5">
-                {#if !runDetails[run.id]}
-                  <div class="row" style="justify-content:center;padding:10px"><span class="spinner"></span></div>
-                {:else if runDetails[run.id].length === 0}
-                  <div class="faint small" style="padding:4px 2px">No recorded changes.</div>
-                {:else}
-                  <div class="diff">
-                    {#each runDetails[run.id] as a (a.id)}
-                      <div class="txn-change" class:reverted={a.reverted}>
-                        <a class="txn-line" href={`#/transactions?tx=${a.transaction_id}`} title="View this transaction">
-                          <span class="faint small" style="white-space:nowrap">{formatDate(a.posted_at)}</span>
-                          <span class="txn-desc">{a.description || "—"}</span>
-                          <span class="go" aria-hidden="true">↗</span>
-                          <span
-                            class="tabular small"
-                            class:pos={a.amount_minor >= 0}
-                            class:neg={a.amount_minor < 0}
-                            style="white-space:nowrap"
-                          >{formatMoney(a.amount_minor, a.currency_code)}</span>
-                        </a>
-                        <div class="txn-diffs">
-                          {#if a.prev_category_id !== a.new_category_id}
-                            <span class="txn-diff">Category <b>{catLabel(a.prev_category_id)}</b> → <b>{catLabel(a.new_category_id)}</b></span>
-                          {/if}
-                          {#if a.prev_merchant_id !== a.new_merchant_id}
-                            <span class="txn-diff">Merchant <b>{merchLabel(a.prev_merchant_id)}</b> → <b>{merchLabel(a.new_merchant_id)}</b></span>
-                          {/if}
-                          {#if a.prev_exclude_from_cashflow !== a.new_exclude_from_cashflow}
-                            <span class="txn-diff">Exclude From Cashflow <b>{a.prev_exclude_from_cashflow ? "yes" : "no"}</b> → <b>{a.new_exclude_from_cashflow ? "yes" : "no"}</b></span>
-                          {/if}
-                          {#if a.reverted}<span class="badge">reverted</span>{/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
+    {#if run.changed > 0}
+      {#if !runDetails[run.id]}
+        <div class="row" style="justify-content:center;padding:10px"><span class="spinner"></span></div>
+      {:else if runDetails[run.id].length === 0}
+        <p class="menu-note">No recorded changes.</p>
+      {:else}
+        <div class="diff">
+          {#each runDetails[run.id] as a (a.id)}
+            <div class="txn-change" class:reverted={a.reverted}>
+              <a class="txn-line" href={`#/transactions?tx=${a.transaction_id}`} title="View this transaction">
+                <span class="faint small" style="white-space:nowrap">{formatDate(a.posted_at)}</span>
+                <span class="txn-desc">{a.description || "—"}</span>
+                <span
+                  class="tabular small"
+                  class:pos={a.amount_minor >= 0}
+                  class:neg={a.amount_minor < 0}
+                  style="white-space:nowrap"
+                >{formatMoney(a.amount_minor, a.currency_code)}</span>
+              </a>
+              <div class="txn-diffs">
+                {#if a.prev_category_id !== a.new_category_id}
+                  <span class="txn-diff">Category <b>{catLabel(a.prev_category_id)}</b> → <b>{catLabel(a.new_category_id)}</b></span>
                 {/if}
-              </td>
-            </tr>
-          {/if}
-        {/each}
-      </tbody>
-    </table>
-    </div>
+                {#if a.prev_merchant_id !== a.new_merchant_id}
+                  <span class="txn-diff">Merchant <b>{merchLabel(a.prev_merchant_id)}</b> → <b>{merchLabel(a.new_merchant_id)}</b></span>
+                {/if}
+                {#if a.prev_exclude_from_cashflow !== a.new_exclude_from_cashflow}
+                  <span class="txn-diff">Exclude from cashflow <b>{a.prev_exclude_from_cashflow ? "yes" : "no"}</b> → <b>{a.new_exclude_from_cashflow ? "yes" : "no"}</b></span>
+                {/if}
+                {#if a.reverted}<span class="badge">reverted</span>{/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+    {#if run.changed > 0 && !run.undone}
+      <ul class="menu-list" style="margin-top:14px">
+        <li><button type="button" class="danger" onclick={() => undo(run.id)}>Undo this run</button></li>
+      </ul>
+      <p class="menu-note">Puts back what it changed, except on transactions edited since.</p>
+    {/if}
   {/if}
-</section>
+</Sheet>
+
+<DeleteSheet
+  noun="rule"
+  name={deletingRule?.name ?? null}
+  note="What it has already changed stays as it is, and its runs stay in the audit log, where they can still be undone."
+  busy={delBusy}
+  onconfirm={() => confirmDelete !== null && del(confirmDelete)}
+  onclose={() => (confirmDelete = null)}
+/>
 
 <style>
   .section-label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
     font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--text-faint);
-    margin: 4px 0 8px;
+    margin: 4px 4px 8px;
   }
   .notice {
     margin: 2px 0 10px;
@@ -511,77 +611,14 @@
     align-items: center;
     gap: 8px;
     min-height: 24px;
-    margin: 12px 0 4px;
+    margin: 12px 0 16px;
   }
-  .rule {
-    padding: 11px 0;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  /* A rule's name and its four controls, side by side until they don't fit.
-     Was `.row.spread`, which put both in one non-wrapping line: the four controls need ~175px
-     and shrank rather than dropping, leaving the name ~70px of a phone's card — so a name like
-     "Loan repayment interest → Interest charged" (the shape the 72 rules shipped in migration
-     0026 all have) wrapped to four lines and then ran *under* the toggle. */
-  .rule-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  /* The basis is the width below which a name and the controls stop being worth putting on one
-     line, not a measurement of either: over it the name grows to fill whatever is left (desktop,
-     one line, as before), under it the controls wrap beneath the name (a phone). */
-  .rule-name {
-    flex: 1 1 16rem;
-    min-width: 0;
-    /* A single unbroken token — a rule named after a payee reference, say — has no space to wrap
-       at, and would otherwise widen the row until the whole card scrolled sideways. */
-    overflow-wrap: anywhere;
-  }
-  /* Never shrunk: a compressed button row is what pushed the controls back over the text. And
-     right-aligned on the line it wraps onto, since `justify-content` no longer reaches it there. */
-  .rule-actions {
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-  .rule:last-child {
-    border-bottom: none;
-  }
-  .rule.off {
-    opacity: 0.55;
-  }
-  .summary {
+  /* A rule's conditions and actions in its sheet: prose, not a control. */
+  .rule-text {
+    margin: 0 4px 16px;
+    font-size: 15px;
     line-height: 1.5;
-  }
-  .caret-btn {
-    border: none;
-    background: transparent;
-    color: var(--text-faint);
-    cursor: pointer;
-    font-size: 11px;
-    padding: 0 6px 0 0;
-    transition: transform 0.15s;
-    display: inline-block;
-  }
-  .caret-btn.open {
-    transform: rotate(90deg);
-  }
-  tr.clickable {
-    cursor: pointer;
-  }
-  tr.has-detail td {
-    border-bottom: none;
-  }
-  .detail-row td {
-    background: var(--bg-elev);
-    padding: 4px 10px 12px;
-  }
-  .detail-row:hover td {
-    background: var(--bg-elev);
+    overflow-wrap: anywhere;
   }
   .diff {
     display: flex;
@@ -594,7 +631,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 8px 10px;
+    padding: 10px 12px;
     border-radius: var(--r-sm);
     background: var(--surface);
     border: 1px solid var(--border);
@@ -609,25 +646,12 @@
     color: inherit;
     text-decoration: none;
   }
-  .txn-line:hover .txn-desc {
-    text-decoration: underline;
-  }
   .txn-desc {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .go {
-    flex: 0 0 auto;
-    color: var(--accent);
-    font-size: 12px;
-    opacity: 0;
-    transition: opacity 0.12s;
-  }
-  .txn-line:hover .go {
-    opacity: 1;
   }
   .txn-diffs {
     display: flex;

@@ -2509,12 +2509,6 @@
     font-size: 11px;
     color: var(--text-faint);
   }
-  .sw-edit {
-    background: color-mix(in srgb, var(--text) 42%, var(--bg));
-  }
-  .sw-del {
-    background: var(--negative);
-  }
   .compact .tx-row.val-row {
     gap: 10px;
     padding: 10px 14px;
@@ -2557,10 +2551,6 @@
   }
 
   /* ---- Sheets ------------------------------------------------------------------------------ */
-  .btn-block {
-    width: 100%;
-    justify-content: center;
-  }
   .sw-row {
     display: flex;
     flex-direction: row-reverse;
@@ -2571,38 +2561,6 @@
   .sheet-form .grid {
     grid-template-columns: 1fr !important;
     gap: 12px;
-  }
-  .menu-list {
-    list-style: none;
-    margin: 0 0 12px;
-    padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
-  }
-  .menu-list li + li {
-    border-top: 1px solid var(--border);
-  }
-  .menu-list :is(a, button) {
-    all: unset;
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 50px;
-    padding: 0 16px;
-    font-size: 16px;
-    color: var(--text);
-    cursor: pointer;
-  }
-  .menu-list :is(a, button):active {
-    background: var(--hover);
-  }
-  .menu-list :is(a, button):focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
   }
   .f-label {
     margin: 6px 0 8px;

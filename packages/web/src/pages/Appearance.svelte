@@ -1,72 +1,47 @@
 <script lang="ts">
   import { theme, setTheme, resolvedTheme, type ThemePref } from "../lib/theme.svelte";
+  import Icon from "../lib/Icon.svelte";
 
-  const THEMES: { key: ThemePref; label: string; glyph: string }[] = [
-    { key: "auto", label: "Auto", glyph: "◐" },
-    { key: "light", label: "Light", glyph: "☀" },
-    { key: "dark", label: "Dark", glyph: "☾" },
+  const THEMES: { key: ThemePref; label: string }[] = [
+    { key: "auto", label: "Automatic" },
+    { key: "light", label: "Light" },
+    { key: "dark", label: "Dark" },
   ];
 </script>
 
 <h1 style="font-size:20px;margin-bottom:14px">Appearance</h1>
 
-<section class="card">
-  <h2>Theme</h2>
-  <p class="muted small" style="margin-top:0">
-    Auto follows your device{theme.pref === "auto" ? ` — currently ${resolvedTheme()}` : ""}.
-  </p>
-  <div class="segmented" role="group" aria-label="Theme">
+<div class="settings-groups">
+  <h2 class="menu-caption">Theme</h2>
+  <ul class="menu-list" role="radiogroup" aria-label="Theme">
     {#each THEMES as t}
-      <button
-        type="button"
-        class="seg"
-        class:active={theme.pref === t.key}
-        aria-pressed={theme.pref === t.key}
-        onclick={() => setTheme(t.key)}
-      >
-        <span aria-hidden="true">{t.glyph}</span>
-        {t.label}
-      </button>
+      <li>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={theme.pref === t.key}
+          onclick={() => setTheme(t.key)}
+        >
+          <span class="grow">{t.label}</span>
+          {#if theme.pref === t.key}<span class="check"><Icon name="check" size={18} /></span>{/if}
+        </button>
+      </li>
     {/each}
-  </div>
-</section>
+  </ul>
+  <p class="menu-note">
+    Automatic follows your device{theme.pref === "auto" ? ` — currently ${resolvedTheme()}` : ""}.
+  </p>
+</div>
 
 <style>
-  .segmented {
-    display: inline-flex;
-    padding: 3px;
-    gap: 3px;
-    border-radius: var(--r);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-elev);
+  .settings-groups {
+    max-width: 640px;
   }
-  .seg {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 7px 16px;
-    border: none;
-    border-radius: calc(var(--r) - 4px);
-    background: transparent;
-    color: var(--text-muted);
-    font-family: inherit;
-    font-size: 14px;
-    font-weight: 550;
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+  .check {
+    display: flex;
+    color: var(--accent);
   }
-  .seg:hover {
-    color: var(--text);
-  }
-  .seg.active {
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-weight: 650;
-  }
-  @media (pointer: coarse) {
-    .seg {
-      min-height: 44px;
-      padding: 7px 14px;
-    }
+  .check :global(svg) {
+    color: var(--accent);
   }
 </style>
