@@ -54,6 +54,21 @@ test("the time-range dropdown offers month-to-date, and it means the 1st to toda
   await expect(page.locator(".chart-wrap + .row span").last()).toHaveText(DEMO_WHEN);
 });
 
+test("a one-month period drops the monthly table, which would only repeat the summary", async ({
+  page,
+}) => {
+  await goto(page, "/");
+  const table = page.getByRole("table", { name: "Monthly cashflow" });
+  // The default three months is several rows, each saying something the totals do not.
+  await expect(table).toBeVisible();
+
+  await page.selectOption('select[aria-label="Time range"]', "mtd");
+  await page.waitForLoadState("networkidle");
+  await expect(table).toHaveCount(0);
+  // The summary it duplicated is still there.
+  await expect(page.locator(".cash-summary")).toContainText("Cash in");
+});
+
 test("the toggle's knob rests centred, in both states", async ({ page }) => {
   await goto(page, "/transactions");
   // On a phone the toggle is a filter like the rest, so it lives in the filter sheet; the shell's

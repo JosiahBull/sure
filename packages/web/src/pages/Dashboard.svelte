@@ -240,6 +240,8 @@
           <strong>{formatMoney(Math.abs(cashIn - cashOut), currency)}</strong>
         </span>
       </div>
+      <!-- One month's row would only repeat the summary above it, figure for figure. -->
+      {#if sankey.months.length > 1}
       <table aria-label="Monthly cashflow">
         <thead><tr><th>Month</th><th>Cash in</th><th>Cash out</th><th>Left over / shortfall</th></tr></thead>
         <tbody>
@@ -255,6 +257,7 @@
           {/each}
         </tbody>
       </table>
+      {/if}
       {#if sankey.links.length}
       <Sankey
         nodes={sankey.nodes}
