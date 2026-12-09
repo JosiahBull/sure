@@ -69,6 +69,23 @@ test("a one-month period drops the monthly table, which would only repeat the su
   await expect(page.locator(".cash-summary")).toContainText("Cash in");
 });
 
+test("the money-flow summary keeps its three figures on one line on a small phone", async ({
+  page,
+}) => {
+  // All time carries the seed's widest figures. The type scales with the card's width, so
+  // even at 320px none of the three should wrap onto a second row or overflow its column.
+  await page.setViewportSize({ width: 320, height: 874 });
+  await goto(page, "/");
+  await page.selectOption('select[aria-label="Time range"]', "all");
+  await page.waitForLoadState("networkidle");
+  const figures = await page.locator(".cash-summary > span").evaluateAll((spans) =>
+    spans.map((s) => ({ top: Math.round(s.getBoundingClientRect().top), overflows: s.scrollWidth > s.clientWidth })),
+  );
+  expect(figures).toHaveLength(3);
+  expect(new Set(figures.map((f) => f.top)).size, "the summary wrapped").toBe(1);
+  expect(figures.filter((f) => f.overflows), "a figure overflowed its column").toEqual([]);
+});
+
 test("the toggle's knob rests centred, in both states", async ({ page }) => {
   await goto(page, "/transactions");
   // On a phone the toggle is a filter like the rest, so it lives in the filter sheet; the shell's
