@@ -69,7 +69,13 @@
   function onKeydown(e: KeyboardEvent) {
     if (open && e.key === "Escape" && stack[stack.length - 1] === token) {
       e.stopPropagation();
-      close();
+      // Something inside the sheet — a menu, a popover — may own this Escape, and its window
+      // listener was added after this one, so it has not run yet. Decide once the event has
+      // finished dispatching: an Escape a menu has claimed (preventDefault) closes the menu,
+      // not the sheet around it.
+      setTimeout(() => {
+        if (!e.defaultPrevented) close();
+      });
     }
   }
   function scrimClick() {

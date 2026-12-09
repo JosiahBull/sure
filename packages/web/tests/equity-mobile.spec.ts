@@ -1,5 +1,5 @@
 import type { Locator, TestInfo } from "@playwright/test";
-import { test, expect } from "./fixtures";
+import { test, expect, openAccountPanel } from "./fixtures";
 
 // Global setup serves a throwaway database seeded by scripts/seed.mjs. Never point these
 // screenshot captures at a developer or production server.
@@ -41,9 +41,8 @@ for (const width of [320, 402, 768, 1280]) {
   test(`ESOP controls fit at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 874 });
     await page.goto("/#/settings/accounts");
-    await page.locator(".acct", { hasText: "Startco Options" })
-      .getByRole("button", { name: "Holdings", exact: true }).click();
-    const panel = page.locator(".equity");
+    await page.waitForLoadState("networkidle");
+    const panel = (await openAccountPanel(page, "Startco Options", "Holdings")).locator(".equity");
     await expect(panel.locator(".grant")).toHaveCount(1);
     await expect(panel.getByRole("button", { name: "Record today" })).toHaveCount(0);
     await expect(panel.getByText("Current value", { exact: true })).toHaveCount(0);

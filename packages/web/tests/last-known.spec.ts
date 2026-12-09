@@ -1,6 +1,6 @@
 import { type Page, type Route } from "@playwright/test";
 
-import { test, expect } from "./fixtures";
+import { test, expect, openAccount } from "./fixtures";
 
 /**
  * Launching from the last-known figures (src/lib/lastKnown.ts).
@@ -112,9 +112,9 @@ test("after an edit, the dashboard waits for the server instead of drawing the p
   const before = await page.locator(FIGURE).innerText();
 
   await goto(page, "/settings/accounts");
-  const row = page.locator(".acct", { hasText: "Family Home" });
-  const toggle = row.getByRole("checkbox", { name: "Count Family Home toward net worth" });
-  const label = row.locator("label.switch");
+  const sheet = await openAccount(page, "Family Home");
+  const toggle = sheet.getByRole("checkbox", { name: "Count Family Home toward net worth" });
+  const label = sheet.locator("label.menu-switch");
   await expect(toggle).toBeChecked();
 
   try {
@@ -138,6 +138,7 @@ test("after an edit, the dashboard waits for the server instead of drawing the p
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await goto(page, "/settings/accounts");
+    await openAccount(page, "Family Home");
     if (!(await toggle.isChecked())) await label.click();
     await expect(toggle).toBeChecked();
   }
