@@ -54,7 +54,7 @@ test("the Import page reads a dropped bank export and previews where it is going
 
   // Recognised from the bytes — nothing here told it what the file was.
   await expect(page.getByText("ASB transaction export")).toBeVisible();
-  const row = page.locator(".import tbody tr").first();
+  const row = page.locator(".import .item").first();
   await expect(row).toContainText("12-3136-0000123-50");
   await expect(row).toContainText("Streamline");
   await expect(row).toContainText("export.csv");
@@ -93,7 +93,7 @@ test("several files picked at once arrive as one upload, described account by ac
   // One request carrying both — the browser packs them into a zip, which is the only shape whose
   // cross-file checks can run. Two files in, two accounts described.
   await expect(page.getByText(/ASB transaction export · 2 accounts/)).toBeVisible();
-  const rows = page.locator(".import tbody tr");
+  const rows = page.locator(".import .item");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("chequing.csv");
   await expect(rows.nth(1)).toContainText("savings.csv");
@@ -121,7 +121,7 @@ test("skipping one file zeroes it and says so on the wire, not just on screen", 
     csvFile("chequing.csv", asbCsv("0000123-50", "95.00", ONE_ROW)),
     csvFile("savings.csv", asbCsv("0000123-51", "500.00", ONE_ROW)),
   ]);
-  const rows = page.locator(".import tbody tr");
+  const rows = page.locator(".import .item");
   await expect(rows).toHaveCount(2);
 
   // Matched on the option's text rather than its exact label: the picker names the owner beside
@@ -132,7 +132,7 @@ test("skipping one file zeroes it and says so on the wire, not just on screen", 
   });
   await expect(rows.nth(0)).toContainText("you chose it");
   await rows.nth(1).locator("select").selectOption("skip");
-  await expect(rows.nth(1)).toContainText("skipped");
+  await expect(rows.nth(1)).toContainText(/skipped/i);
 
   // The one that matters: `:skip` is on the request, so the server's evidence tiers can't place
   // the file behind the reader's back.
@@ -197,17 +197,17 @@ test("a held-up file states its conflict in its own row and leaves the rest impo
     csvFile("export.csv", asbCsv("0000123-50", "95.00", TWO_ROWS))
   );
 
-  const held = page.locator(".import tbody tr").first();
+  const held = page.locator(".import .item").first();
   // The conflict is in the row, not in a page-level banner that killed the table.
   await expect(held.locator(".blocked")).toContainText("has not posted a transaction yet");
-  await expect(held).toContainText("held up");
+  await expect(held).toContainText(/held up/i);
   // All three ways out, in the row: skip it, sync the feed by name, or say what it owns from.
   await expect(held.getByRole("button", { name: "Skip this file" })).toBeEnabled();
   await expect(held.getByRole("button", { name: "Sync Akahu — Emergency Fund" })).toBeEnabled();
   await expect(held.locator("input[type=date]")).toBeVisible();
 
   // And the rest of the upload is still importable — which is the whole complaint this fixes.
-  await expect(page.getByText(/1 file above is held up and won't be imported/)).toBeVisible();
+  await expect(page.getByText(/One file is held up and won't be imported/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Import 2 into 1 account$/ })).toBeEnabled();
 });
 

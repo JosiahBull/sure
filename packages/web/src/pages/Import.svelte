@@ -30,9 +30,8 @@
   <div>
     <h1 style="font-size:20px">Import</h1>
     <div class="muted small" style="max-width:70ch">
-      Bank feeds only reach back about two years. Your bank's own export reaches much further, and
-      for a student loan or a brokerage there is no feed of transactions at all — so this is how
-      an account's history gets extended past what syncs on its own.
+      Fill in history a bank feed can't reach: anything older than about two years, and student
+      loans and brokerages, which have no feed at all.
     </div>
   </div>
 </div>
@@ -42,7 +41,7 @@
 {/key}
 
 <h2 class="menu-caption" style="margin-top:20px">Where the files come from</h2>
-<ul class="menu-list sources">
+<ul class="menu-list">
   {#each SOURCES as src (src)}
     <li>
       <button type="button" aria-haspopup="dialog" onclick={() => (guide = src)}>
@@ -81,9 +80,6 @@
 </Sheet>
 
 <style>
-  .sources {
-    max-width: 640px;
-  }
   .guide p {
     margin: 0 4px 12px;
     font-size: 15px;
