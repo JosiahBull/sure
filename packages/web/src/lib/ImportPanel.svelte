@@ -12,7 +12,10 @@
   // import that wouldn't happen, and the commit sends every assignment back explicitly, so what
   // was on screen is exactly what runs.
   import { onMount } from "svelte";
-  import { api, formatMoney, type Schemas } from "./api";
+  import { api, formatDate, formatMoney, type Schemas } from "./api";
+  import DeleteSheet from "./DeleteSheet.svelte";
+  import ListRow from "./ListRow.svelte";
+  import Sheet from "./Sheet.svelte";
   import { mutating } from "./lastKnown";
   import { ensureLoaded as ensurePeople, ownershipLabel } from "./people.svelte";
   import { oversized, uploadBody } from "./zip";
@@ -44,6 +47,13 @@
     sharesies_zip: "Sharesies export",
     csv_upload: "transaction CSV",
   };
+  /** The same, where the account is already named beside it. */
+  const SOURCE_SHORT: Record<Source, string> = {
+    asb_csv: "ASB",
+    myir_sls: "myIR",
+    sharesies_zip: "Sharesies",
+    csv_upload: "CSV",
+  };
 
   let busy = $state<null | "preview" | "refresh" | "import" | "undo" | "sync">(null);
   let error = $state<string | null>(null);
@@ -74,7 +84,11 @@
   /** Set only after a failed detect, so the person can say what the file is. */
   let sourceOverride = $state<Source | "">("");
   let history = $state<Schemas["ImportRecord"][]>([]);
-  let confirmUndo = $state<Source | null>(null);
+  /** The history row whose sheet is open. */
+  let selected = $state<Schemas["ImportRecord"] | null>(null);
+  /** The undo being confirmed: one source's rows in one account. */
+  let confirmUndo = $state<{ account: number; source: Source } | null>(null);
+  let undoError = $state<string | null>(null);
   let notice = $state<string | null>(null);
   /** What an undo couldn't take back — a backfilled valuation series outlives its holdings. */
   let undoWarnings = $state<string[]>([]);
@@ -236,18 +250,21 @@
     statedCutover = {};
   }
 
-  async function undo(source: Source) {
-    if (accountId === undefined) return;
+  async function undo(target: { account: number; source: Source }) {
     busy = "undo";
-    error = null;
+    undoError = null;
     notice = null;
     undoWarnings = [];
     const { data, error: e } = await api.DELETE("/api/import/{account_id}/{source}", {
-      params: { path: { account_id: accountId, source } },
+      params: { path: { account_id: target.account, source: target.source } },
     });
+    busy = null;
     if (e) {
-      error = (e as { error?: { message?: string } })?.error?.message ?? "Could not undo.";
-    } else if (data) {
+      // Said in the confirmation it failed in, which stays open: the panel's banner is behind it.
+      undoError = (e as { error?: { message?: string } })?.error?.message ?? "Could not undo.";
+      return;
+    }
+    if (data) {
       const extras = data.extras
         .filter((x) => x.skipped > 0)
         .map((x) => `${x.skipped} ${x.kind}`);
@@ -258,11 +275,11 @@
         ? `Removed ${data.deleted} transaction${data.deleted === 1 ? "" : "s"}${also}.`
         : "Nothing to remove — that importer's rows are already gone.";
       undoWarnings = data.warnings;
-      await load();
-      onchange?.();
     }
     confirmUndo = null;
-    busy = null;
+    selected = null;
+    await load();
+    onchange?.();
   }
 
   function onDrop(e: DragEvent) {
@@ -314,11 +331,22 @@
   const offersOpening = $derived(
     (preview?.items ?? []).some((x) => x.reconciliation?.implied_opening_minor != null),
   );
-  /** The distinct sources that have written to this account — one undo each, and no more. */
-  const undoableSources = $derived([...new Set(history.map((h) => h.source))]);
-  /** With several accounts in one upload, an unlabelled warning belongs to nobody. */
-  const attributed = (items: Item[]) =>
-    items.flatMap((x) => x.warnings.map((w) => `${x.source_account}: ${w}`));
+  const count = (n: number, noun: string) =>
+    `${n.toLocaleString("en-NZ")} ${noun}${n === 1 ? "" : "s"}`;
+  const monthOf = (iso: string) =>
+    new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-NZ", {
+      month: "short",
+      year: "numeric",
+    });
+  /** A label as a heading. Not a blanket capitalise: that would turn "myIR" into "MyIR". */
+  const sheetTitle = (source: Source) =>
+    source === "csv_upload" ? "Transaction CSV" : SOURCE_LABEL[source];
+  /** A history row's second line: where it came from (unless that is its title) and its span. */
+  const historyLine = (h: Schemas["ImportRecord"]) => {
+    const span =
+      h.covered_from && h.covered_to ? `${monthOf(h.covered_from)} – ${monthOf(h.covered_to)}` : "";
+    return accountId === undefined ? [SOURCE_SHORT[h.source], span].filter(Boolean).join(" · ") : span;
+  };
 
   const money = (minor: number | null | undefined, ccy: string) =>
     minor === null || minor === undefined ? "—" : formatMoney(minor, ccy);
@@ -357,7 +385,7 @@
   };
 </script>
 
-<div class="import">
+<div class="import" class:framed={preview || done}>
   {#if error}
     <div class="error-banner" style="margin-bottom:10px">{error}</div>
     <!-- A file the sniff couldn't place is the one error worth offering a next step for: the
@@ -383,271 +411,203 @@
     {@const into = done.items.filter((x) => x.imported > 0).length}
     <div class="ok-banner">
       {#if imported}
-        Imported {imported} transaction{imported === 1 ? "" : "s"} from your
-        {SOURCE_LABEL[done.source]}{into > 1 ? ` across ${into} accounts` : ""}. They're
-        uncategorised — run your rules from Settings → Rules to sort them.
+        Imported {count(imported, "transaction")}{into > 1 ? ` into ${into} accounts` : ""}.
+        They're uncategorised: <a href="#/settings/rules">run your rules</a> to sort them.
       {:else}
-        Nothing new — every row in this {SOURCE_LABEL[done.source]} was already here.
+        Nothing new: every row in this {SOURCE_LABEL[done.source]} was already here.
       {/if}
     </div>
     {#each done.warnings as w}<div class="warn-banner">{w}</div>{/each}
-    <div class="scroller">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>From</th><th>Went to</th><th class="num">Imported</th>
-            <th class="num">Already here</th><th class="num">Held back</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each done.items as x}
-            <tr>
-              <td class="mono small">{x.source_account}</td>
-              <td>
-                {x.account_name ?? "— not imported"}
-                <!-- Named here too, because the commit no longer stops for it: the reader needs
-                     to see which file is still waiting once the rest have landed. -->
-                {#if x.blocked}
-                  <div class="small warn-text">still held up — {x.blocked.message}</div>
-                {/if}
-              </td>
-              <td class="num tabular">{x.imported}</td>
-              <td class="num tabular faint">{x.skipped}</td>
-              <td class="num tabular faint">{x.held_back}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <!-- A blocked item's reason is already in its row; repeating it as a banner reads as a second
-         problem. -->
-    {#each attributed(done.items.filter((x) => !x.blocked)) as w}
-      <div class="warn-banner">{w}</div>
-    {/each}
-    <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px">
+    <ul class="items">
+      {#each done.items as x}
+        <li class="item">
+          <div class="item-head">
+            <span class="item-title">{x.account_name ?? "Not imported"}</span>
+            <span class="item-count tabular">{count(x.imported, "new row")}</span>
+          </div>
+          <div class="item-sub">
+            <span class="mono">{x.source_account}</span>{#if x.skipped}{" · "}{x.skipped.toLocaleString(
+                "en-NZ",
+              )} already here{/if}{#if x.held_back}{" · "}{x.held_back.toLocaleString("en-NZ")} held
+              back{/if}
+          </div>
+          <!-- Named here too, because the commit no longer stops for it: the reader needs to see
+               which file is still waiting once the rest have landed. -->
+          {#if x.blocked}<div class="small warn-text">Still held up: {x.blocked.message}</div>{/if}
+          {#if !x.blocked}
+            {#each x.warnings as w}<div class="item-warn">{w}</div>{/each}
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    <div class="actions">
       <button class="btn btn-sm" onclick={() => (done = null)}>Done</button>
     </div>
   {:else if preview}
-    <div class="row spread wrap" style="gap:12px;align-items:baseline;margin-bottom:10px">
-      <div>
-        <div style="font-weight:600">
-          {SOURCE_LABEL[preview.source]} · {preview.items.length} account{preview.items.length === 1
-            ? ""
-            : "s"}
-        </div>
-        <div class="small faint">
-          Check each one is going to the right place. Nothing is saved until you import.
-        </div>
+    <div class="preview-head">
+      <div style="font-weight:600">
+        {SOURCE_LABEL[preview.source]} · {count(preview.items.length, "account")}
       </div>
-      <div class="stat" style="gap:2px;text-align:right">
-        <div class="value tabular" style="font-size:20px" class:faint={busy === "refresh"}>
-          {totalRows}
-        </div>
-        <div class="small faint">{busy === "refresh" ? "recounting…" : "to import"}</div>
-      </div>
+      <div class="small faint">Check where each one goes. Nothing is saved until you import.</div>
     </div>
     {#each preview.warnings as w}<div class="warn-banner">{w}</div>{/each}
 
-    <div class="scroller">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>From</th>
-            <th>Import into</th>
-            <th class="num">Rows</th>
-            <th>Covering</th>
-            <th class="num">Balance</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each preview.items as x}
-            {@const ccy = currencyOf(chosen[x.source_account])}
-            <tr>
-              <td>
-                <div class="mono small">{x.source_account}</div>
-                {#if x.label}<div class="small faint">{x.label}</div>{/if}
-                {#if x.sources.length}
-                  <div class="small faint ell" title={x.sources.join(", ")}>
-                    {x.sources.join(", ")}
-                  </div>
-                {/if}
-              </td>
-              <td>
-                <select
-                  class="select"
-                  bind:value={chosen[x.source_account]}
-                  onchange={refresh}
-                  disabled={busy !== null || accountId !== undefined}
-                  title={chosenLabel(x.source_account)}
-                >
-                  <!-- `null` is undecided and stays unlabelled; "skip" is a choice, and is one
-                       the server is told about so its evidence tiers don't place the file
-                       anyway. The two used to be the same value, which is why skipping a row
-                       zeroed it on screen and imported it regardless. -->
-                  {#if chosen[x.source_account] === null}
-                    <option value={null}>— choose an account —</option>
-                  {/if}
-                  <option value="skip">— skip this one —</option>
-                  {#each targetsFor(preview.source) as a}
-                    <option value={a.id}>{optionLabel(a)}</option>
-                  {/each}
-                </select>
-                {#if x.matched_by && chosen[x.source_account] === x.account_id}
-                  <div class="small faint">{MATCH_LABEL[x.matched_by] ?? x.matched_by}</div>
-                {:else if !x.matched_by && chosen[x.source_account] === null}
-                  <div class="small warn-text">nothing matched — choose one</div>
-                {/if}
+    <ul class="items">
+      {#each preview.items as x}
+        {@const ccy = currencyOf(chosen[x.source_account])}
+        {@const target = chosen[x.source_account]}
+        {@const held = x.blocked && typeof target === "number"}
+        <li class="item">
+          <div class="item-head">
+            <span class="item-title">{x.label ?? x.source_account}</span>
+            <span class="item-count tabular" class:faint={busy === "refresh"}>
+              {count(rowsFor(x), "row")}
+            </span>
+          </div>
+          <div class="item-sub">
+            {#if x.label}<span class="mono">{x.source_account}</span>{" · "}{/if}{#if x.covered_from && x.covered_to}{formatDate(x.covered_from)} – {formatDate(x.covered_to)}{/if}
+          </div>
+          {#if x.sources.length}
+            <div class="item-sub ell" title={x.sources.join(", ")}>{x.sources.join(", ")}</div>
+          {/if}
 
-                <!-- The conflict, and every way out of it, in the row it belongs to. This used
-                     to be a 422 that took the whole upload with it: no table, no picker, and
-                     the only advice ("sync it, then import again") pointing at another screen. -->
-                {#if x.blocked && typeof chosen[x.source_account] === "number"}
-                  {@const block = x.blocked}
-                  <div class="blocked">
-                    <div class="small">{block.message}</div>
-                    <div class="row wrap" style="gap:6px;align-items:center;margin-top:6px">
-                      <!-- Only where the picker above can undo it. Pre-scoped to one account the
-                           picker is disabled, so a skip would be a one-way door — and there
-                           "import nothing of the only file" is what Cancel already does. -->
-                      {#if accountId === undefined}
-                        <button
-                          class="btn btn-sm"
-                          onclick={() => {
-                            chosen[x.source_account] = "skip";
-                            refresh();
-                          }}
-                          disabled={busy !== null}
-                        >
-                          Skip this file
-                        </button>
-                      {/if}
-                      {#each block.feeds as feed}
-                        <button
-                          class="btn btn-sm"
-                          onclick={() => syncFeed(feed.provider_id)}
-                          disabled={busy !== null}
-                        >
-                          {busy === "sync" ? "Syncing…" : `Sync ${feed.name}`}
-                        </button>
-                      {/each}
-                      {#if block.reason === "unsynced_feed"}
-                        <label class="small faint" style="display:flex;gap:4px;align-items:center">
-                          or it owns from
-                          <input
-                            class="input"
-                            type="date"
-                            style="width:15ch"
-                            value={statedCutover[x.source_account] ?? today()}
-                            onchange={(e) => {
-                              statedCutover[x.source_account] = (
-                                e.currentTarget as HTMLInputElement
-                              ).value;
-                              refresh();
-                            }}
-                            disabled={busy !== null}
-                          />
-                        </label>
-                      {/if}
-                    </div>
-                  </div>
-                {/if}
-              </td>
-              <td class="num">
-                <div class="tabular">{rowsFor(x)}</div>
-                {#if x.blocked && typeof chosen[x.source_account] === "number"}
-                  <div class="small warn-text">held up</div>
-                {:else if chosen[x.source_account] === "skip"}
-                  <div class="small faint">skipped</div>
-                {/if}
-                {#if x.held_back > 0}
-                  <div class="small faint">
-                    {x.held_back} held back{x.cutover ? ` from ${x.cutover}` : ""}
-                  </div>
-                {/if}
-                {#each x.extras as extra}
-                  <div class="small faint">+{extra.imported || extra.skipped} {extra.kind}</div>
-                {/each}
-              </td>
-              <td class="small">
-                {#if x.covered_from && x.covered_to}{x.covered_from} → {x.covered_to}{:else}—{/if}
-              </td>
-              <td class="num small">
-                {#if x.reconciliation}
-                  {@const r = x.reconciliation}
-                  <div class="tabular">{money(r.ledger_balance_minor, ccy)}</div>
-                  {#if r.account_balance_minor !== null}
-                    {#if r.account_balance_minor === r.ledger_balance_minor}
-                      <div class="small pos">✓ matches</div>
-                    {:else}
-                      <div class="small faint tabular">
-                        {money(r.account_balance_minor, ccy)} here
-                      </div>
-                    {/if}
-                  {/if}
-                  {#if r.opening_balance_minor !== null}
-                    <div class="small faint">
-                      opens {money(r.opening_balance_minor, ccy)}
-                      {#if r.opening_balance_as_of}· {r.opening_balance_as_of}{/if}
-                    </div>
-                  {/if}
-                {:else}
-                  <span class="faint">—</span>
-                {/if}
-              </td>
-            </tr>
+          <label class="item-field">
+            <span class="small faint">Import into</span>
+            <select
+              class="select"
+              bind:value={chosen[x.source_account]}
+              onchange={refresh}
+              disabled={busy !== null || accountId !== undefined}
+              title={chosenLabel(x.source_account)}
+            >
+              <!-- `null` is undecided and stays unlabelled; "skip" is a choice, and is one the
+                   server is told about so its evidence tiers don't place the file anyway. The two
+                   used to be the same value, which is why skipping a row zeroed it on screen and
+                   imported it regardless. -->
+              {#if target === null}
+                <option value={null}>Choose an account</option>
+              {/if}
+              <option value="skip">Skip this one</option>
+              {#each targetsFor(preview.source) as a}
+                <option value={a.id}>{optionLabel(a)}</option>
+              {/each}
+            </select>
+          </label>
+          {#if x.matched_by && target === x.account_id}
+            <div class="small faint">Matched: {MATCH_LABEL[x.matched_by] ?? x.matched_by}</div>
+          {:else if !x.matched_by && target === null}
+            <div class="small warn-text">Nothing matched. Choose an account.</div>
+          {:else if target === "skip"}
+            <div class="small faint">Skipped</div>
+          {/if}
+
+          {#if x.reconciliation && !held && target !== "skip"}
+            {@const r = x.reconciliation}
+            <div class="small faint tabular">
+              <!-- A mismatch is not restated here: the server's warning below names both figures
+                   and says what to check. -->
+              Closes at {money(r.ledger_balance_minor, ccy)}{#if r.account_balance_minor === r.ledger_balance_minor},
+                <span class="pos">matches this account</span>{/if}{#if r.opening_balance_minor !== null}.
+                Opens at {money(r.opening_balance_minor, ccy)}{#if r.opening_balance_as_of}
+                  on {formatDate(r.opening_balance_as_of)}{/if}{/if}
+            </div>
+          {/if}
+          {#if x.held_back > 0}
+            <div class="small faint">
+              {x.held_back} held back{x.cutover ? ` from ${formatDate(x.cutover)}` : ""}: a bank feed
+              already covers them
+            </div>
+          {/if}
+          {#each x.extras as extra}
+            <div class="small faint">Also {extra.imported || extra.skipped} {extra.kind}</div>
           {/each}
-        </tbody>
-      </table>
-    </div>
 
-    <!-- Only for items that are actually going somewhere: a skipped row's own hint already says
-         the rest, and a dozen copies of it is noise. A blocked row is excluded too — its
-         conflict is stated in the row, beside the buttons that resolve it, and repeating it down
-         here would read as a second, separate problem. -->
-    {#each attributed(
-      preview.items.filter((x) => typeof chosen[x.source_account] === "number" && !x.blocked),
-    ) as w}
-      <div class="warn-banner">{w}</div>
-    {/each}
+          <!-- The conflict, and every way out of it, in the file it belongs to. This used to be a
+               422 that took the whole upload with it: no list, no picker, and the only advice
+               ("sync it, then import again") pointing at another screen. -->
+          {#if held && x.blocked}
+            {@const block = x.blocked}
+            <div class="blocked">
+              <div class="small"><strong>Held up.</strong> {block.message}</div>
+              <div class="row wrap" style="gap:6px;align-items:center;margin-top:6px">
+                <!-- Only where the picker above can undo it. Pre-scoped to one account the picker
+                     is disabled, so a skip would be a one-way door, and there "import nothing of
+                     the only file" is what Cancel already does. -->
+                {#if accountId === undefined}
+                  <button
+                    class="btn btn-sm"
+                    onclick={() => {
+                      chosen[x.source_account] = "skip";
+                      refresh();
+                    }}
+                    disabled={busy !== null}
+                  >
+                    Skip this file
+                  </button>
+                {/if}
+                {#each block.feeds as feed}
+                  <button
+                    class="btn btn-sm"
+                    onclick={() => syncFeed(feed.provider_id)}
+                    disabled={busy !== null}
+                  >
+                    {busy === "sync" ? "Syncing…" : `Sync ${feed.name}`}
+                  </button>
+                {/each}
+                {#if block.reason === "unsynced_feed"}
+                  <label class="small faint" style="display:flex;gap:4px;align-items:center">
+                    or it owns from
+                    <input
+                      class="input"
+                      type="date"
+                      style="width:15ch"
+                      value={statedCutover[x.source_account] ?? today()}
+                      onchange={(e) => {
+                        statedCutover[x.source_account] = (e.currentTarget as HTMLInputElement).value;
+                        refresh();
+                      }}
+                      disabled={busy !== null}
+                    />
+                  </label>
+                {/if}
+              </div>
+            </div>
+          {/if}
 
-    <div class="row spread wrap" style="gap:8px;margin-top:12px">
-      {#if offersOpening}
-        <label class="opening small">
-          <input
-            type="checkbox"
-            bind:checked={openingBalance}
-            onchange={refresh}
-            disabled={busy !== null}
-          />
-          <span>
-            Record each account's opening balance — what it held before its export starts. Without
-            it the history begins at zero instead of there.
-          </span>
-        </label>
-      {:else}
-        <span></span>
-      {/if}
-      <div class="row wrap" style="gap:8px;align-items:center">
-        <!-- Said before the button, not after the import: one unresolved file no longer stops the
-             others, and the reader should know that is what they are about to do. -->
-        {#if blocked.length && ready > 0}
-          <span class="small warn-text" style="max-width:38ch">
-            {blocked.length} file{blocked.length === 1 ? "" : "s"} above {blocked.length === 1
-              ? "is"
-              : "are"} held up and won't be imported. The rest will.
-          </span>
-        {/if}
-        <button class="btn btn-sm" onclick={cancel} disabled={busy !== null}>Cancel</button>
-        <button
-          class="btn btn-sm btn-primary"
-          onclick={commit}
-          disabled={busy !== null || ready === 0}
-        >
-          {busy === "import"
-            ? "Importing…"
-            : `Import ${totalRows}${accountId === undefined ? ` into ${ready} account${ready === 1 ? "" : "s"}` : ""}`}
-        </button>
+          <!-- Only for a file that is going somewhere: a skipped one has nothing to warn about,
+               and a held one's conflict is stated just above, beside what resolves it. -->
+          {#if typeof target === "number" && !x.blocked}
+            {#each x.warnings as w}<div class="item-warn">{w}</div>{/each}
+          {/if}
+        </li>
+      {/each}
+    </ul>
+
+    {#if offersOpening}
+      <label class="opening small">
+        <input type="checkbox" bind:checked={openingBalance} onchange={refresh} disabled={busy !== null} />
+        <span>
+          Record opening balances, so each history starts from what the account held rather than
+          from zero.
+        </span>
+      </label>
+    {/if}
+    <!-- Said before the button, not after the import: one unresolved file no longer stops the
+         others, and the reader should know that is what they are about to do. -->
+    {#if blocked.length && ready > 0}
+      <div class="small warn-text" style="margin-top:10px">
+        {`${blocked.length === 1 ? "One file is" : `${blocked.length} files are`} held up and won't be imported. The rest will.`}
       </div>
+    {/if}
+    <div class="actions">
+      <button class="btn btn-sm" onclick={cancel} disabled={busy !== null}>Cancel</button>
+      <button class="btn btn-sm btn-primary" onclick={commit} disabled={busy !== null || ready === 0}>
+        {busy === "import"
+          ? "Importing…"
+          : busy === "refresh"
+            ? "Recounting…"
+            : `Import ${totalRows}${accountId === undefined ? ` into ${count(ready, "account")}` : ""}`}
+      </button>
     </div>
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -661,20 +621,15 @@
       ondragleave={() => (dragging = false)}
       ondrop={onDrop}
     >
-      <div class="small faint" style="max-width:64ch;line-height:1.5">
+      <!-- Two ways in, one per kind of device. A phone cannot drop a file, so there the
+           sentence would describe a gesture that does not exist, and its inline link is too
+           small to hit: a touch screen gets a thumb-sized button instead. -->
+      <p class="drop-lead pointer-only">
         Drop your exports here, or
         <button class="link" onclick={() => fileInput?.click()} disabled={busy !== null}>
           {busy === "preview" ? "reading…" : "choose files"}</button
-        >. A bank transaction <code>.csv</code>, a myIR <code>.xlsx</code>, a Sharesies
-        <code>.zip</code>, or several at once — Sure works out what each one is. You'll see what
-        it contains, and where it's going, before anything is saved. Re-uploading is free: rows
-        already here are skipped, and dates a bank feed already covers are held back so nothing
-        is counted twice.
-      </div>
-      <!-- A phone cannot drop a file, so on a touch device the sentence above describes a
-           gesture that does not exist and the only way in is a 20px inline link inside it.
-           This is the same action as a real, thumb-sized button. Hidden on a pointer device,
-           where the link and the drop target both work. -->
+        >
+      </p>
       <button
         type="button"
         class="btn btn-primary choose-btn"
@@ -683,6 +638,10 @@
       >
         {busy === "preview" ? "Reading…" : "Choose files"}
       </button>
+      <p class="small faint drop-hint">
+        ASB .csv, myIR .xlsx or Sharesies .zip exports, several at once if you like. Rows already
+        here are skipped.
+      </p>
       <input
         bind:this={fileInput}
         type="file"
@@ -693,89 +652,200 @@
       />
     </div>
 
-    {#if history.length}
-      <!-- "Import history", not "Imported here": it is a log of what was done, and an undo below
-           can empty the account without changing a word of it. A heading claiming these rows are
-           present would be wrong the moment someone uses one. -->
-      <div class="section-label" style="margin-top:14px">Import history</div>
-      <div class="scroller">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>When</th>
-              {#if accountId === undefined}<th>Account</th>{/if}
-              <th>From</th>
-              <th class="num">Rows</th>
-              <th>Covering</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each history as h (h.id)}
-              <tr>
-                <td class="small">{h.created_at.slice(0, 10)}</td>
-                {#if accountId === undefined}<td class="small">{nameOf(h.account_id)}</td>{/if}
-                <td class="small">
-                  {SOURCE_LABEL[h.source]}
-                  {#if h.source_account}
-                    <div class="mono small faint">{h.source_account}</div>
-                  {/if}
-                </td>
-                <td class="num tabular">{h.imported}</td>
-                <td class="small">
-                  {#if h.covered_from && h.covered_to}{h.covered_from} → {h.covered_to}{:else}—{/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-
-      <!-- One control per *source*, not per row above, because that is what undo does. A button on
-           every log row would imply four separate undos where there is one: overlapping uploads
-           share their content-derived ids, so a later upload's rows were skipped rather than
-           written and there is nothing of it on its own to take back. -->
-      {#if accountId !== undefined && undoableSources.length}
-        <div class="row wrap" style="gap:8px;align-items:center;margin-top:10px">
-          <span class="small faint">Take an importer's rows back out:</span>
-          {#each undoableSources as source}
-            <button
-              class="btn btn-sm btn-danger"
-              onclick={() => (confirmUndo = source)}
-              disabled={busy !== null}
-            >
-              Remove {SOURCE_LABEL[source]}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if confirmUndo}
-        <div class="confirm">
-          <div class="small">
-            Remove everything the {SOURCE_LABEL[confirmUndo]} importer added to this account? Rows
-            from your bank feed and anything you entered by hand are left alone. This takes back
-            <strong>every</strong> import from that source, not just the most recent one —
-            overlapping uploads share their rows, so there is no separate "last import" to undo.
-          </div>
-          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px">
-            <button class="btn btn-sm" onclick={() => (confirmUndo = null)}>Cancel</button>
-            <button class="btn btn-sm btn-danger" onclick={() => undo(confirmUndo!)}>
-              {busy === "undo" ? "Removing…" : "Remove"}
-            </button>
-          </div>
-        </div>
-      {/if}
-    {/if}
   {/if}
 </div>
 
+<!-- "Import history", not "Imported here": it is a log of what was done, and an undo can empty
+     the account without changing a word of it. Hidden while a preview or result is on screen,
+     which is what the panel above is about at that point. -->
+{#if history.length && !preview && !done}
+  <h2 class="menu-caption history-caption">Import history</h2>
+  <div class="list-group inset">
+    {#each history as h (h.id)}
+      <ListRow
+        title={accountId === undefined ? nameOf(h.account_id) : SOURCE_LABEL[h.source]}
+        value={count(h.imported, "row")}
+        subtitle={historyLine(h)}
+        flag={formatDate(h.created_at)}
+        onclick={() => (selected = h)}
+      />
+    {/each}
+  </div>
+{/if}
+
+<Sheet
+  open={selected !== null}
+  title={selected ? sheetTitle(selected.source) : ""}
+  onclose={() => (selected = null)}
+>
+  {#if selected}
+    {@const h = selected}
+    <ul class="menu-list">
+      <li>
+        <div class="menu-row"><span>Account</span><span class="menu-detail">{nameOf(h.account_id)}</span></div>
+      </li>
+      <!-- A plain CSV has no account of its own to name: the server records it as "csv". -->
+      {#if h.source_account && h.source !== "csv_upload"}
+        <li>
+          <div class="menu-row">
+            <span>From</span><span class="menu-detail mono">{h.source_account}</span>
+          </div>
+        </li>
+      {/if}
+      <li>
+        <div class="menu-row">
+          <span>Imported</span><span class="menu-detail">{formatDate(h.created_at)}</span>
+        </div>
+      </li>
+      {#if h.covered_from && h.covered_to}
+        <li>
+          <div class="menu-row">
+            <span>Covering</span>
+            <span class="menu-detail">{formatDate(h.covered_from)} – {formatDate(h.covered_to)}</span>
+          </div>
+        </li>
+      {/if}
+    </ul>
+    <ul class="menu-list">
+      <li>
+        <div class="menu-row"><span>New rows</span><span class="menu-detail tabular">{h.imported.toLocaleString("en-NZ")}</span></div>
+      </li>
+      <li>
+        <div class="menu-row"><span>Already here</span><span class="menu-detail tabular">{h.skipped.toLocaleString("en-NZ")}</span></div>
+      </li>
+      {#if h.held_back > 0}
+        <li>
+          <div class="menu-row">
+            <span>Held back</span>
+            <span class="menu-detail tabular">{h.held_back.toLocaleString("en-NZ")}</span>
+          </div>
+        </li>
+      {/if}
+    </ul>
+    {#if h.held_back > 0}
+      <p class="menu-note">
+        Held back: dates a bank feed already covers{h.cutover ? `, from ${formatDate(h.cutover)}` : ""},
+        so nothing is counted twice.
+      </p>
+    {/if}
+    {#if h.filenames.length}
+      <h3 class="menu-caption">{h.filenames.length === 1 ? "File" : "Files"}</h3>
+      <ul class="menu-list">
+        {#each h.filenames as name}
+          <li><div class="menu-row"><span class="file-name">{name}</span></div></li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+  {#snippet footer()}
+    {#if selected}
+      {@const h = selected}
+      <button
+        type="button"
+        class="btn btn-danger btn-block"
+        disabled={busy !== null}
+        onclick={() => {
+          undoError = null;
+          confirmUndo = { account: h.account_id, source: h.source };
+        }}
+      >
+        Remove all {SOURCE_SHORT[h.source]} rows from {nameOf(h.account_id)}…
+      </button>
+    {/if}
+  {/snippet}
+</Sheet>
+
+<!-- One undo per *source*, not per upload: overlapping uploads share their content-derived ids,
+     so a later upload's rows were skipped rather than written and there is nothing of it on its
+     own to take back. The note says so before the button, not after. -->
+<DeleteSheet
+  noun="imported rows"
+  verb="Remove"
+  name={confirmUndo
+    ? `Every ${SOURCE_LABEL[confirmUndo.source]} row in ${nameOf(confirmUndo.account)}`
+    : null}
+  note="Your bank feed's rows and anything entered by hand stay. Overlapping uploads share their rows, so this takes back every import from this source, not just this one."
+  error={undoError}
+  busy={busy === "undo"}
+  onconfirm={() => confirmUndo && undo(confirmUndo)}
+  onclose={() => (confirmUndo = null)}
+/>
+
 <style>
   .import {
+    margin: 2px 0 12px;
+  }
+  /* Framed only while it holds a preview or a result. Idle, the drop target is the only thing in
+     it and draws its own border. */
+  .import.framed {
     background: var(--bg-elev);
     border: 1px solid var(--border);
     border-radius: var(--r);
     padding: 12px;
-    margin: 2px 0 12px;
+  }
+  .preview-head {
+    margin-bottom: 10px;
+  }
+  /* One card per file: on a phone a table of five columns squeezed the picker to one letter. */
+  .items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    min-width: 0;
+  }
+  .item-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .item-title {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .item-count {
+    flex: none;
+    font-weight: 600;
+  }
+  .item-sub {
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+  .item-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .item-field :global(.select) {
+    width: 100%;
+  }
+  .item-warn {
+    font-size: 12.5px;
+    color: var(--warn);
+    line-height: 1.45;
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .ok-banner a {
+    color: inherit;
   }
   /* The drop target has to look like one before anything is dragged over it, or nobody tries. */
   .drop {
@@ -826,9 +896,9 @@
     border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent);
     background: color-mix(in srgb, var(--warn) 8%, transparent);
     border-radius: var(--r);
-    max-width: 46ch;
   }
   .opening {
+    margin-top: 12px;
     display: flex;
     gap: 6px;
     align-items: baseline;
@@ -836,36 +906,37 @@
     cursor: pointer;
     color: var(--text-faint);
   }
-  /* A dozen accounts × five columns doesn't fit a narrow window; scroll the table rather than
-     letting the page scroll sideways. */
-  .scroller {
-    overflow-x: auto;
+  .history-caption {
+    margin-top: 18px;
   }
-  .num {
-    text-align: right;
+  .file-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
   }
-  /* Wide enough for "<account> · <owner>", which is the whole point of the label — the closed
-     control still truncates for a long pair, so it also carries a `title`. */
-  .import :global(.select) {
-    max-width: 28ch;
+  .drop-lead {
+    margin: 0 0 6px;
+    font-size: 15px;
   }
-  .confirm {
-    margin-top: 10px;
+  .drop-hint {
+    max-width: 60ch;
+    margin: 0 auto;
+    line-height: 1.5;
   }
-  code {
-    background: var(--surface-2);
-    border-radius: 4px;
-    padding: 0 4px;
-  }
-  /* Pointer devices keep the drag-and-drop sentence and its inline link; the button is for
-     the device that has neither a drag nor a 20px-accurate tap. */
+  /* Pointer devices get the drag-and-drop sentence and its inline link; a touch screen, which
+     has neither a drag nor a 20px-accurate tap, gets the button. */
   .choose-btn {
     display: none;
   }
   @media (pointer: coarse) {
+    .pointer-only {
+      display: none;
+    }
     .choose-btn {
       display: inline-flex;
-      margin-top: 12px;
+      margin-bottom: 12px;
     }
   }
 </style>
