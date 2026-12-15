@@ -31,7 +31,7 @@
 # the build downloads the right compiler rather than using the wrong one.
 
 # ---- Build the SPA (arch-independent → build once, native) --------------------------
-FROM --platform=$BUILDPLATFORM node:24.23.0-trixie-slim AS web
+FROM --platform=$BUILDPLATFORM node:24.24.0-trixie-slim AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /build
 RUN corepack enable
@@ -58,7 +58,7 @@ RUN pnpm --filter @sure/web build:fast
 # --platform override), so under `buildx --platform linux/amd64,linux/arm64` each arch
 # compiles natively-under-emulation and `musl-gcc` is always the one for the arch in hand —
 # no cross toolchain to configure.
-FROM rust:1.100.0-trixie AS bin
+FROM rust:1.100.1-trixie AS bin
 WORKDIR /build
 # musl-tools brings `musl-gcc`; cmake and clang are for `aws-lc-sys`, the C/asm crypto
 # backend behind rustls, which every provider adapter's HTTPS goes through. SQLite is
