@@ -2,7 +2,7 @@
 //!
 //! The logging model, top to bottom, is:
 //!
-//! * **one INFO line per incoming request** — the [`TraceLayer`] builds an
+//! * **one INFO line per incoming request** — [`request_context`] builds an
 //!   `http.request` span (INFO level) carrying OTEL HTTP semantic-convention fields,
 //!   and the fmt subscriber emits a single line when that span *closes* (see
 //!   [`init_tracing`]'s `FmtSpan::CLOSE`), with the response status and busy/idle
@@ -20,7 +20,7 @@
 //!   kept server-side while the client only ever sees a scrubbed message for 5xx.
 //! * **a high volume of TRACE lines** — `sqlx` query logging (configured in the DAL's
 //!   `connect`) emits one TRACE event per statement executed, plus finer-grained
-//!   events like [`on_request`].
+//!   events such as the start of request processing.
 //!
 //! Turn the volume up or down with `RUST_LOG`, e.g.
 //! `RUST_LOG=info` (just the per-request line), or
@@ -48,19 +48,15 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
 use sure_telemetry::BoxedLayer;
-use tower_http::classify::ServerErrorsFailureClass;
-use tracing::{Span, field::Empty};
+use tracing::{Instrument, field::Empty};
 use uuid::Uuid;
 
 use crate::error::{ErrorBody, ErrorDetail};
 use crate::limits::{ErrorAlreadyClothed, PreservedErrorCode};
 
 tokio::task_local! {
-    /// The correlation id for the request currently being handled. Set once per request
-    /// by [`request_context`] and read by [`make_span`] (for the `request.id` span field)
-    /// and [`request_context`] itself (to echo it in scrubbed 5xx bodies). Because it is
-    /// the same value in both places, a client-facing error and its server-side log line
-    /// share one id.
+    /// The correlation id that [`request_context`] puts on the request span and
+    /// echoes in scrubbed 5xx bodies. Handlers can read it throughout the request.
     pub static REQUEST_ID: Uuid;
 }
 
@@ -244,14 +240,18 @@ pub fn init_tracing() -> TelemetryHandle {
     let otel_filter = EnvFilter::try_from_env(OTEL_FILTER_VAR)
         .unwrap_or_else(|_| EnvFilter::new(sure_telemetry::config::DEFAULT_FILTER));
 
-    // `RUST_LOG` filters the output layer rather than the registry, so a second layer added
-    // here would see every span regardless of what the filter prints — which is why the OTEL
-    // layers carry their own filters (`SURE_OTEL_TRACE_FILTER`, `SURE_OTEL_LOG_FILTER`), and
-    // why leaving them off would export every `sqlx` TRACE event. Idempotent: `try_init`
-    // leaves an already-installed subscriber alone.
+    // Keep RUST_LOG independent of SURE_OTEL_FILTER so local debug logging
+    // cannot override a collector configured for request summaries only.
     let _ = tracing_subscriber::registry()
         .with(otel.with_filter(otel_filter))
-        .with(output.with_filter(filter))
+        // The OTLP summary is a real event. The console already prints the span close.
+        .with(
+            output
+                .with_filter(filter)
+                .with_filter(tracing_subscriber::filter::filter_fn(|meta| {
+                    meta.target() != "sure_api::telemetry::http::summary"
+                })),
+        )
         .try_init();
 
     // After `try_init`, which is the whole point: this is the first moment a `warn!` has
@@ -268,61 +268,22 @@ pub fn init_tracing() -> TelemetryHandle {
     TelemetryHandle { reload }
 }
 
-/// Build the request span for a single incoming HTTP request, populated with the
-/// stable [OTEL HTTP server semantic conventions][otel]. `http.response.status_code`
-/// is declared empty here and filled in by [`on_response`].
-///
-/// [otel]: https://opentelemetry.io/docs/specs/semconv/http/http-spans/
-pub fn make_span(request: &Request) -> Span {
-    let method = request.method();
-    let uri = request.uri();
-    // The matched route template (e.g. `/api/accounts/{id}`) rather than the concrete
-    // path — this is the low-cardinality value OTEL wants for `http.route`. Available
-    // here because axum inserts `MatchedPath` before the per-route layer runs.
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map(MatchedPath::as_str)
-        .unwrap_or_else(|| uri.path());
-
-    // The per-request correlation id set by `request_context` (which wraps this layer).
-    // Falls back to nil only if the span is somehow built outside a request scope.
-    let request_id = REQUEST_ID
-        .try_with(|id| *id)
-        .unwrap_or_else(|_| Uuid::nil());
-
-    tracing::info_span!(
-        "http.request",
-        "http.request.method" = %method,
-        "http.route" = %route,
-        "url.path" = %uri.path(),
-        "request.id" = %request_id,
-        // Recorded in `on_response`; declared up front so it renders on the close line.
-        "http.response.status_code" = Empty,
-    )
+// Extension methods are arbitrary client input. Bound both span names and metric labels.
+fn request_method(method: &axum::http::Method) -> &'static str {
+    match method.as_str() {
+        "GET" => "GET",
+        "HEAD" => "HEAD",
+        "POST" => "POST",
+        "PUT" => "PUT",
+        "PATCH" => "PATCH",
+        "DELETE" => "DELETE",
+        "OPTIONS" => "OPTIONS",
+        "CONNECT" => "CONNECT",
+        "TRACE" => "TRACE",
+        // HTTP method tokens are an open set.
+        _ => "_OTHER",
+    }
 }
-
-/// Fine-grained TRACE breadcrumb when a request starts being processed.
-pub fn on_request(_request: &Request, span: &Span) {
-    tracing::trace!(parent: span, "started processing request");
-}
-
-/// Record the response status onto the request span. No event is emitted: the span's
-/// `FmtSpan::CLOSE` line is the single INFO summary for the request, and it will render
-/// the status recorded here alongside the latency.
-///
-/// `_latency` stays unused on purpose. The request-duration histogram is recorded in
-/// [`request_context`] instead — see [`record_request`] for why this is the wrong place for it,
-/// and note that adding it here *as well* would double-count every 5xx.
-pub fn on_response(response: &Response, _latency: Duration, span: &Span) {
-    span.record("http.response.status_code", response.status().as_u16());
-}
-
-/// Deliberately a no-op. `tower-http` would otherwise log a second ERROR for every 5xx,
-/// but each handler already logs its own error via `#[instrument(err)]` (with the cause
-/// and the `request.id`), and [`on_response`] records the status onto the span so the
-/// request's INFO close line shows e.g. `http.response.status_code=500`.
-pub fn on_failure(_failure: ServerErrorsFailureClass, _latency: Duration, _span: &Span) {}
 
 /// Stamp every request with a fresh `request_id`, hold it in [`REQUEST_ID`] for the whole
 /// request (so the span and error handling agree on it), and normalise error bodies on the
@@ -351,8 +312,27 @@ pub async fn request_context(request: Request, next: Next) -> Response {
     // Read off the request before it is consumed, for the metric below. `MatchedPath` is the
     // route *template*; this layer is added with `Router::layer`, so it runs after routing and
     // the extension is there. A concrete path would make `http.route` unbounded.
-    let method = request.method().clone();
-    let route = request.extensions().get::<MatchedPath>().cloned();
+    let method = request_method(request.method());
+    let matched = request.extensions().get::<MatchedPath>().cloned();
+    let route = matched.as_ref().map_or("unmatched", MatchedPath::as_str);
+    let mut parents = request.headers().get_all("traceparent").iter();
+    let parent = parents
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .filter(|_| parents.next().is_none());
+    let span = sure_telemetry::otel::with_parent(parent, || {
+        tracing::info_span!(
+            target: "sure_api::telemetry::http",
+            "http.request",
+            otel.kind = "server",
+            otel.name = %format_args!("{method} {route}"),
+            otel.status_code = Empty,
+            "http.request.method" = method,
+            "http.route" = route,
+            "request.id" = %request_id,
+            "http.response.status_code" = Empty,
+        )
+    });
 
     // Held for the whole request, and a guard rather than a matched pair of `add(1)`/`add(-1)`:
     // a panic in a handler unwinds through here (`CatchPanicLayer` is outside this layer) and a
@@ -361,66 +341,62 @@ pub async fn request_context(request: Request, next: Next) -> Response {
     let _active = sure_telemetry::ActiveRequest::enter();
     let started = std::time::Instant::now();
 
-    let response = REQUEST_ID
-        .scope(request_id, async move {
-            let response = next.run(request).await;
-            let status = response.status();
-
-            if response.extensions().get::<ErrorAlreadyClothed>().is_some() {
-                return response;
+    REQUEST_ID
+        .scope(
+            request_id,
+            async {
+                tracing::trace!("started processing request");
+                let response = next.run(request).await;
+                let status = response.status();
+                let current = tracing::Span::current();
+                current.record("http.response.status_code", status.as_u16());
+                if status.is_server_error() {
+                    current.record("otel.status_code", "ERROR");
+                }
+                let elapsed = started.elapsed();
+                record_request(method, route, &response, elapsed);
+                // FmtSpan::CLOSE is local to the formatter. The OTLP bridge needs an event
+                // while the server span is still current to populate trace_id and span_id.
+                tracing::info!(
+                    target: "sure_api::telemetry::http::summary",
+                    {
+                        "http.request.method" = method,
+                        "http.route" = route,
+                        "http.response.status_code" = status.as_u16(),
+                        duration_ms = elapsed.as_secs_f64() * 1000.0,
+                    },
+                    "request complete"
+                );
+                if response.extensions().get::<ErrorAlreadyClothed>().is_some() {
+                    return response;
+                }
+                if status.is_server_error() {
+                    return scrub_internal_error(response, request_id);
+                }
+                if is_api && status.is_client_error() && !is_json(&response) {
+                    let detail = ErrorDetail {
+                        code: status_code_slug(status).to_string(),
+                        message: describe(status),
+                    };
+                    return rewrite_body(response, detail);
+                }
+                response
             }
-            if status.is_server_error() {
-                return scrub_internal_error(response, request_id);
-            }
-            if is_api && status.is_client_error() && !is_json(&response) {
-                let detail = ErrorDetail {
-                    code: status_code_slug(status).to_string(),
-                    message: describe(status),
-                };
-                return rewrite_body(response, detail);
-            }
-            response
-        })
-        .await;
-
-    record_request(&method, route.as_ref(), &response, started.elapsed());
-    response
+            .instrument(span),
+        )
+        .await
 }
 
-/// Record `http.server.request.duration` for one finished request.
-///
-/// Here rather than in [`on_response`] for two reasons. This function can see the request — the
-/// method and the matched route — where a `TraceLayer` callback is handed only the response and
-/// the span, and a span's fields cannot be read back out of it. And `tower-http` calls
-/// **both** `on_response` and `on_failure` for a 5xx (it classifies the response after
-/// reporting it), so a histogram recorded in the obvious pair of callbacks would count every
-/// server error twice.
-///
-/// The measurement ends when the response head is ready, which is when this middleware returns
-/// — a streamed body may still be going out. That is the ordinary meaning of request duration
-/// in a middleware-recorded metric, and it is what `time.busy`/`time.idle` on the span already
-/// describes.
-fn record_request(
-    method: &axum::http::Method,
-    route: Option<&MatchedPath>,
-    response: &Response,
-    elapsed: Duration,
-) {
+/// Measure once when the response head is ready, including rejected requests.
+fn record_request(method: &'static str, route: &str, response: &Response, elapsed: Duration) {
     let mut attributes = vec![
-        // `Method` is a closed set for anything routable, and axum answers 405 for the rest,
-        // so this cannot be driven wide by a client inventing verbs.
-        sure_telemetry::KeyValue::new("http.request.method", method.as_str().to_owned()),
+        sure_telemetry::KeyValue::new("http.request.method", method),
         sure_telemetry::KeyValue::new(
             "http.response.status_code",
             i64::from(response.status().as_u16()),
         ),
+        sure_telemetry::KeyValue::new("http.route", route.to_owned()),
     ];
-    // Absent only for a request that matched no route at all; `unmatched` keeps those in one
-    // series instead of one per URL a scanner tries.
-    attributes.push(sure_telemetry::KeyValue::new(
-        "http.route",
-        route.map_or_else(|| "unmatched".to_owned(), |r| r.as_str().to_owned()),
-    ));
     // `AppError::code` — a closed match over our own enum returning `&'static str`, which is
     // exactly what a metric label needs. Taking it from the response extension is also what
     // lets this live here instead of in `sure-core`, which must stay free of I/O and of
@@ -519,6 +495,16 @@ fn rewrite_body(response: Response, detail: ErrorDetail) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arbitrary_extension_methods_share_a_single_label() {
+        use axum::http::Method;
+        assert_eq!(request_method(&Method::GET), "GET");
+        assert_eq!(
+            request_method(&Method::from_bytes(b"PRIVATE").unwrap()),
+            "_OTHER"
+        );
+    }
 
     /// The whole rule in one table: output is plain unless colour was asked for, and `auto`
     /// is the only spelling that lets the sink have a say. The `(Never, false)` cell is the

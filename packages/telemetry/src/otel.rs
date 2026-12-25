@@ -167,6 +167,23 @@ pub fn init(config: &TelemetryConfig) -> anyhow::Result<Installed> {
     Ok(Installed { layers, guard })
 }
 
+/// Construct a contextual tracing span under the remote W3C parent. Attach only
+/// during construction, never across an await. The tracing layer activates the
+/// resulting child on each poll. Never forward baggage or arbitrary tracestate.
+pub fn with_parent<T>(traceparent: Option<&str>, build: impl FnOnce() -> T) -> T {
+    use opentelemetry::propagation::TextMapPropagator;
+    use opentelemetry_sdk::propagation::TraceContextPropagator;
+
+    let Some(value) = traceparent.filter(|s| s.len() == 55) else {
+        return build();
+    };
+    let headers = std::collections::HashMap::from([("traceparent".to_owned(), value.to_owned())]);
+    let parent = TraceContextPropagator::new()
+        .extract_with_context(&opentelemetry::Context::new(), &headers);
+    let _guard = parent.attach();
+    build()
+}
+
 /// The full URL for one signal.
 ///
 /// Built here, not left to the exporter: `opentelemetry-otlp` appends `/v1/<signal>` only when
@@ -199,6 +216,25 @@ mod tests {
             signal_url("https://obs.example/otel", "logs"),
             "https://obs.example/otel/v1/logs"
         );
+    }
+
+    #[test]
+    fn trace_parent_is_scoped_to_construction_and_invalid_ids_are_ignored() {
+        use opentelemetry::trace::TraceContextExt;
+        let current = opentelemetry::Context::current;
+        let parent = with_parent(
+            Some("00-afeed00123456789abcdef0123456789-1234567890abcdef-01"),
+            current,
+        );
+        assert!(parent.span().span_context().is_remote());
+        assert!(!current().has_active_span());
+        for header in [
+            None,
+            Some("invalid"),
+            Some("00-00000000000000000000000000000000-1234567890abcdef-01"),
+        ] {
+            assert!(!with_parent(header, current).has_active_span());
+        }
     }
 
     /// The off path must not construct an SDK, which is what keeps exporter threads out of

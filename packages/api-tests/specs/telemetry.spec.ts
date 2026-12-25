@@ -9,6 +9,9 @@
 //
 // These specs deliberately *set* the `OTEL_*` variables that `fixtures.ts` strips from every other
 // server this suite spawns — see the note there for why stripping is the default.
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { gunzipSync } from "node:zlib";
 import { expect, startServer, test } from "../fixtures";
 
 /** An OTLP endpoint on a port nothing is listening on. Port 1 is never a collector. */
@@ -117,5 +120,51 @@ test("export is off by default, and `off` switches it off explicitly", async () 
     expect(stripAnsi(silenced.output())).not.toContain("opentelemetry export enabled");
   } finally {
     silenced.stop();
+  }
+});
+
+test("OTLP links the request log and span without exporting raw paths", async () => {
+  const batches = new Map<string, Buffer[]>();
+  const collector = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const data of request) chunks.push(data);
+    const path = request.url!;
+    const batch = batches.get(path) ?? [];
+    batch.push(gunzipSync(Buffer.concat(chunks)));
+    batches.set(path, batch);
+    response.writeHead(200, { "content-type": "application/x-protobuf" }).end();
+  });
+  collector.listen(0, "127.0.0.1");
+  await once(collector, "listening");
+  try {
+    const address = collector.address();
+    if (!address || typeof address === "string") throw new Error("missing TCP port");
+    const server = await startServer({
+      ...EXPORTING,
+      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}/`,
+      SURE_SANDBOX_CONNECT_PORTS: String(address.port),
+      SURE_OTEL_FILTER: "off,sure_api::telemetry::http=info",
+    });
+    const trace = "afeed00123456789abcdef0123456789";
+    const parent = "1234567890abcdef";
+    try {
+      await fetch(`${server.baseURL}/api/private-marker?q=private-marker`, {
+        headers: { traceparent: `00-${trace}-${parent}-01`, tracestate: "test=private-marker" },
+      });
+    } finally {
+      server.stop("SIGTERM");
+      expect(await server.waitForExit()).toBe(0);
+    }
+    const signal = (name: string) => Buffer.concat(batches.get(`/v1/${name}`) ?? []);
+    for (const batch of [signal("logs"), signal("traces")]) {
+      expect(batch.includes(Buffer.from(trace, "hex"))).toBe(true);
+      expect(batch.includes("private-marker")).toBe(false);
+    }
+    expect(signal("traces").includes(Buffer.from(parent, "hex"))).toBe(true);
+    expect(signal("logs").includes("request complete")).toBe(true);
+    expect(signal("metrics").includes("http.server.request.duration")).toBe(true);
+    expect(signal("metrics").includes("private-marker")).toBe(false);
+  } finally {
+    collector.close();
   }
 });

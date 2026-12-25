@@ -30,7 +30,6 @@ use axum::{Json, Router, routing::get};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
-use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 
 use crate::cache::Deadlines;
@@ -63,8 +62,7 @@ pub use sure_core::{AppError, AppResult};
 /// | Layer | Why it sits where it does |
 /// | --- | --- |
 /// | `CatchPanic` | Must be outermost to catch a panic raised anywhere below it. |
-/// | `request_context` | Establishes the `request_id` scope before the span is built, and normalises error bodies on the way out. |
-/// | `Trace` | Below the context so it can read the id; above the limiters so a rejection is still logged. |
+/// | `request_context` | Creates the request id and span above the limiters, then normalises and records the response. |
 /// | CORS | Above the limiters so a `429`/`503` carries the headers a browser needs to read it, and so a preflight is answered without touching them. |
 /// | security headers | Same reasoning: they belong on every response, not just handler output. |
 /// | rate limit → in-flight shed → deadline | Cheapest rejection first: refuse the over-eager client, then the overloaded server, then bound whatever is left. |
@@ -147,16 +145,6 @@ pub fn build_app(
     app
         // One INFO span per request with OTEL fields; handler/DAL spans nest beneath it.
         // See the `telemetry` module for the logging model.
-        .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(telemetry::make_span)
-                .on_request(telemetry::on_request)
-                .on_response(telemetry::on_response)
-                .on_failure(telemetry::on_failure),
-        )
-        // Establishes the per-request `request_id` scope before the span is built and
-        // normalises error bodies on the way out. Must wrap the trace layer so
-        // `make_span` can read the id.
         .layer(from_fn(telemetry::request_context))
         // Outermost, so a panic anywhere below becomes a 500 instead of a dropped
         // connection. `request_context` then scrubs it like any other internal error.

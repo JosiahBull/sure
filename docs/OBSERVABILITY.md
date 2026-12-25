@@ -250,3 +250,25 @@ VictoriaMetrics.
 Note that `sure-testproxy` cannot catch this for you: it is a reverse proxy with one listener per
 named `Upstream` (Frankfurter, Yahoo, Akahu, House Pricer), so an exporter's connection never
 reaches it and `failOnUnstubbedRequests` never sees it. Stripping is the guard, not stubbing.
+
+## Request-only traces and logs
+
+For a shared collector that should receive just the HTTP span and summary event, use
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+SURE_SANDBOX_CONNECT_PORTS=4318
+SURE_OTEL_SIGNALS=traces,logs,metrics
+SURE_OTEL_FILTER=off,sure_api::telemetry::http=info
+```
+
+The filter covers spans and events. **Metrics are independent** and include the domain
+instruments above. Omit `metrics` or allowlist `http.server.request.duration` at the collector
+if you only store HTTP telemetry. Keep `RUST_LOG` at a suitable level for the local console.
+
+The server reads the incoming W3C `traceparent` at span creation. Have a trusted ingress
+overwrite it to control sampling and correlation. Baggage and tracestate are ignored.
+Unmatched routes use `unmatched` and extension methods use `_OTHER`. The summary carries
+method, route template, status and duration in milliseconds. Its OTLP trace and span IDs
+link to the server span even when console logging is disabled. A 5xx marks the span as
+an error. The request ID remains available in the span for local troubleshooting.
