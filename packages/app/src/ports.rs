@@ -19,13 +19,14 @@ use serde_json::Value;
 use sure_core::{
     Account, AccountEquity, AccountKind, AppResult, BulkUpdate, Category, CategoryKind,
     CategoryNode, Cron, CronRun, CronRunResult, Currency, DividendDetail, EquityExercise,
-    EquityGrant, ExternalData, HoldingLot, HousePricerLink, ImportRecord, ImportSource,
+    EquityGrant, ExternalData, Goal, HoldingLot, HousePricerLink, ImportRecord, ImportSource,
     LinkProviderAccount, LinkProviderGroup, LinkRequest, LotKind, McpMode, Merchant, NewCurrency,
     NewValuation, Ownership, Person, Provider, ProviderAccount, ProviderKind, ProviderSync, Rule,
     RuleApplicationDetail, RuleRun, RuleRunKind, RunResult, SaveAccount, SaveCategory, SaveCron,
-    SaveExercise, SaveGrant, SaveHoldingLot, SaveMerchant, SavePerson, SaveProvider, SaveRule,
-    SaveTransaction, Settings, StockPrice, SyncOutcome, Transaction, TransferRequest, TxFeedQuery,
-    TxPage, TxQuery, TxSummary, UpdateSettings, Valuation, ValuationQuery, VestingStatus,
+    SaveExercise, SaveGoal, SaveGrant, SaveHoldingLot, SaveMerchant, SavePerson, SaveProvider,
+    SaveRule, SaveTransaction, Settings, StockPrice, SyncOutcome, Transaction, TransferRequest,
+    TxFeedQuery, TxPage, TxQuery, TxSummary, UpdateSettings, Valuation, ValuationQuery,
+    VestingStatus,
 };
 pub use sure_core::{EquityEvent, EquityMark, RebuildResult, SaveMark};
 
@@ -822,6 +823,15 @@ pub trait PersonRepo: Send + Sync {
     async fn create(&self, input: SavePerson) -> AppResult<Person>;
     async fn update(&self, id: i64, input: SavePerson) -> AppResult<Person>;
     /// Refused with a conflict while any account is still attributed to them.
+    async fn delete(&self, id: i64) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait GoalRepo: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<Goal>>;
+    async fn get(&self, id: i64) -> AppResult<Goal>;
+    async fn create(&self, input: SaveGoal) -> AppResult<Goal>;
+    async fn update(&self, id: i64, input: SaveGoal) -> AppResult<Goal>;
     async fn delete(&self, id: i64) -> AppResult<()>;
 }
 

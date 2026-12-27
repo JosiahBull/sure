@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sure_app::brokerage::BrokerageService;
+use sure_app::goals::GoalService;
 use sure_app::import::ImportService;
 use sure_app::ports::{
     AccountRepo, CategoryRepo, CronRepo, CurrencyRepo, EquityRepo, MerchantRepo, PersonRepo,
@@ -27,6 +28,7 @@ pub struct AppState {
     /// is why `sure-api` no longer names a parser.
     pub import: Arc<ImportService>,
     pub reports: Arc<ReportService>,
+    pub goals: Arc<GoalService>,
     pub rules: Arc<RuleService>,
     pub sync: Arc<SyncService>,
     pub stock_prices: Arc<dyn StockPriceCacheRepo>,

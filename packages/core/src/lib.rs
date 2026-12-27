@@ -14,6 +14,7 @@ pub mod currencies;
 pub mod equity;
 pub mod error;
 pub mod external_data;
+pub mod goals;
 pub mod import;
 pub mod iso_date;
 pub mod merchants;
@@ -40,6 +41,7 @@ pub use equity::{
 };
 pub use error::{AppError, AppResult, ErrorBody, ErrorDetail};
 pub use external_data::ExternalData;
+pub use goals::{Goal, GoalMonth, GoalProgress, SaveGoal};
 pub use import::{
     BlockingFeed, CutoverRule, ImportBlock, ImportBlockReason, ImportExtra, ImportExtraKind,
     ImportItem, ImportMatch, ImportRecord, ImportResult, ImportSource, ImportUndoResult,

@@ -60,6 +60,11 @@ pub struct NetWorthQuery {
     /// there is no share percentage anywhere in the app, and inventing 50/50 would put a
     /// number on screen that nothing in the data supports.
     pub attributed_to: Option<Ownership>,
+    /// Value only these accounts. Not exposed over HTTP: it is how a savings goal measures the
+    /// pots it counts (see `crate::goals`). An explicit list overrides
+    /// `excluded_from_net_worth`, because naming an account is a stronger statement than a
+    /// standing flag about a different question.
+    pub accounts: Option<Vec<i64>>,
 }
 
 // ---- result shapes --------------------------------------------------------
@@ -1355,7 +1360,10 @@ impl ReportService {
         // every net-worth answer. Dropping the id entirely rather than valuing it at zero also
         // keeps it out of `unconverted` — an account nobody is counting should not be reported
         // as one the report failed to convert.
-        accounts.retain(|a| !a.excluded_from_net_worth);
+        match &q.accounts {
+            Some(ids) => accounts.retain(|a| ids.contains(&a.id)),
+            None => accounts.retain(|a| !a.excluded_from_net_worth),
+        }
 
         // Resolve the reporting window *before* reading any ledger row, because the window is
         // now what bounds that read. The default start used to be the minimum date over the

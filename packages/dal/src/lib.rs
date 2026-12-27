@@ -77,6 +77,7 @@ pub mod crons;
 pub mod currencies;
 pub mod equity;
 pub mod exchange_rates;
+pub mod goals;
 pub mod imports;
 pub mod merchants;
 pub mod people;

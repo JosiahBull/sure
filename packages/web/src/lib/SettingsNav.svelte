@@ -8,6 +8,7 @@
         { path: "/settings/accounts", label: "Accounts" },
         { path: "/settings/import", label: "Import" },
         { path: "/settings/household", label: "Household" },
+        { path: "/settings/goals", label: "Goals" },
         { path: "/settings/providers", label: "Bank sync" },
       { path: "/settings/preferences", label: "Preferences" },
         { path: "/settings/appearance", label: "Appearance" },

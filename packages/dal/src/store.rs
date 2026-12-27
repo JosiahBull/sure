@@ -12,7 +12,7 @@ use chrono::NaiveDate;
 use sure_app::ports::{
     AccountCurrency, AccountRepo, ActiveAccount, Activity30dRow, AssetAccount, BrokerageRepo,
     CategoryRepo, CostLotRow, CronRepo, CurrencyDecimals, CurrencyRepo, DividendImport, EquityRepo,
-    ExchangeRateRepo, ExchangeRateRow, FxRatesRepo, HoldingImport, HoldingRow,
+    ExchangeRateRepo, ExchangeRateRow, FxRatesRepo, GoalRepo, HoldingImport, HoldingRow,
     HousePricerSubscription, ImportCounts, ImportHistoryRepo, ImportRow, LedgerTx, LedgerValuation,
     MerchantRepo, PersonRepo, PlannedApplication, ProviderRepo, ReportCategory, ReportRepo,
     RuleRepo, SecuredLiabilityAccount, SettingsRepo, SharesTicker, SnapshotRepo,
@@ -21,13 +21,13 @@ use sure_app::ports::{
 use sure_core::{
     Account, AccountEquity, AppError, AppResult, BulkUpdate, Category, CategoryNode, Cron, CronRun,
     CronRunResult, Currency, DividendDetail, EquityEvent, EquityExercise, EquityGrant, EquityMark,
-    HoldingLot, HousePricerLink, ImportRecord, LinkProviderAccount, LinkProviderGroup, LinkRequest,
-    Merchant, NewCurrency, NewValuation, Ownership, Person, Provider, ProviderSync, RebuildResult,
-    Rule, RuleApplicationDetail, RuleRun, RuleRunKind, RunResult, SaveAccount, SaveCategory,
-    SaveCron, SaveExercise, SaveGrant, SaveHoldingLot, SaveMark, SaveMerchant, SavePerson,
-    SaveProvider, SaveRule, SaveTransaction, Settings, StockPrice, SyncOutcome, Transaction,
-    TransferRequest, TxFeedQuery, TxPage, TxQuery, TxSummary, UpdateSettings, Valuation,
-    ValuationQuery, VestingStatus,
+    Goal, HoldingLot, HousePricerLink, ImportRecord, LinkProviderAccount, LinkProviderGroup,
+    LinkRequest, Merchant, NewCurrency, NewValuation, Ownership, Person, Provider, ProviderSync,
+    RebuildResult, Rule, RuleApplicationDetail, RuleRun, RuleRunKind, RunResult, SaveAccount,
+    SaveCategory, SaveCron, SaveExercise, SaveGoal, SaveGrant, SaveHoldingLot, SaveMark,
+    SaveMerchant, SavePerson, SaveProvider, SaveRule, SaveTransaction, Settings, StockPrice,
+    SyncOutcome, Transaction, TransferRequest, TxFeedQuery, TxPage, TxQuery, TxSummary,
+    UpdateSettings, Valuation, ValuationQuery, VestingStatus,
 };
 
 use crate::Db;
@@ -171,6 +171,29 @@ impl PersonRepo for SqliteStore {
 
     async fn delete(&self, id: i64) -> AppResult<()> {
         crate::people::delete(&self.db, id).await
+    }
+}
+
+#[async_trait]
+impl GoalRepo for SqliteStore {
+    async fn list(&self) -> AppResult<Vec<Goal>> {
+        crate::goals::list(&self.db).await
+    }
+
+    async fn get(&self, id: i64) -> AppResult<Goal> {
+        crate::goals::get(&self.db, id).await
+    }
+
+    async fn create(&self, input: SaveGoal) -> AppResult<Goal> {
+        crate::goals::create(&self.db, input).await
+    }
+
+    async fn update(&self, id: i64, input: SaveGoal) -> AppResult<Goal> {
+        crate::goals::update(&self.db, id, input).await
+    }
+
+    async fn delete(&self, id: i64) -> AppResult<()> {
+        crate::goals::delete(&self.db, id).await
     }
 }
 

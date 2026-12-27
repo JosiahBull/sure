@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO goal_accounts (goal_id, account_id) VALUES (?1,?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "079e3636091f6782697bdf0335f02eed63c387429ba79e2147db6c04e852252a"
+}

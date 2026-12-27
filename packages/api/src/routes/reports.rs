@@ -103,6 +103,7 @@ impl TryFrom<&NetWorthQuery> for sure_app::reports::NetWorthQuery {
             to: q.to.clone(),
             interval,
             currency: q.currency.clone(),
+            accounts: None,
         })
     }
 }

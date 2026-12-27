@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM goal_accounts WHERE goal_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "fe86edbafd4672ee371692b31c38623a6ee176a0da2490ffa54ae2e567c0251b"
+}

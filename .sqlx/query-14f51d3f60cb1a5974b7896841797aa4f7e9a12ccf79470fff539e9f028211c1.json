@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT goal_id, account_id FROM goal_accounts ORDER BY goal_id, account_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "goal_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "goal_accounts",
+            "name": "goal_id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "goal_accounts",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "14f51d3f60cb1a5974b7896841797aa4f7e9a12ccf79470fff539e9f028211c1"
+}

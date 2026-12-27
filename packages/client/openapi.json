@@ -2379,6 +2379,309 @@
         }
       }
     },
+    "/api/goals": {
+      "get": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "List every savings goal.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Goal"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "Add a goal.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGoal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/goals/preview": {
+      "post": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "How an unsaved goal would be tracking — the goal editor's live figures. Nothing is stored;\nthe body is validated as a save would be. The goal in the answer has id `0`.",
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "description": "Complete months of history before the current one (1 to 120, default 12).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGoal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "every compute slot is busy; retry after `Retry-After`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/goals/{id}": {
+      "get": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "Fetch one goal.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "Change a goal, replacing its accounts with the ones given.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGoal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "Delete a goal. Its accounts are untouched.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/goals/{id}/progress": {
+      "get": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "How a goal is tracking: saved so far, and each month's cash left over against what it\nneeded.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "months",
+            "in": "query",
+            "description": "Complete months of history before the current one (1 to 120, default 12).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalProgress"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "every compute slot is busy; retry after `Retry-After`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -6764,6 +7067,170 @@
           }
         }
       },
+      "Goal": {
+        "type": "object",
+        "description": "A savings goal.",
+        "required": [
+          "id",
+          "name",
+          "target_minor",
+          "target_date",
+          "return_bps",
+          "account_ids",
+          "sort_order",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "target_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Amount to reach, in minor units of the base currency."
+          },
+          "target_date": {
+            "type": "string",
+            "description": "When it should be reached (ISO-8601). Only the month matters: the goal is due at the\nstart of that month, so a March target needs the money by the end of February."
+          },
+          "return_bps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Expected annual growth on the saved balance, in basis points (`500` = 5%). Zero for a\ngoal held in cash."
+          },
+          "account_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The accounts whose balances count as saved toward it."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "GoalMonth": {
+        "type": "object",
+        "description": "One month of a goal's history.",
+        "required": [
+          "month",
+          "opening_balance_minor",
+          "left_over_minor",
+          "needed_minor",
+          "complete"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`."
+          },
+          "opening_balance_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Saved balance at the start of the month — what \"needed\" was worked out from."
+          },
+          "left_over_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Household cash in minus cash out over the month (so far, for the current one)."
+          },
+          "needed_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What had to be left over this month to stay on course for the target."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "False for the current month, which is still filling in."
+          }
+        }
+      },
+      "GoalProgress": {
+        "type": "object",
+        "description": "`GET /api/goals/{id}/progress`.",
+        "required": [
+          "goal",
+          "currency",
+          "as_of",
+          "saved_minor",
+          "days_elapsed",
+          "days_in_month",
+          "months",
+          "unconverted"
+        ],
+        "properties": {
+          "goal": {
+            "$ref": "#/components/schemas/Goal"
+          },
+          "currency": {
+            "type": "string",
+            "description": "Currency every figure here is in (the base currency)."
+          },
+          "as_of": {
+            "type": "string",
+            "description": "The date the figures describe (today)."
+          },
+          "saved_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Saved balance across the goal's accounts today."
+          },
+          "days_elapsed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Calendar days of the current month elapsed, including today.",
+            "minimum": 0
+          },
+          "days_in_month": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalMonth"
+            },
+            "description": "Oldest first; the last entry is the current month."
+          },
+          "average_left_over_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Mean left over across the last [`PACE_MONTHS`] complete months (fewer if the ledger is\nyounger), or `None` when there are none."
+          },
+          "projected_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The month (`YYYY-MM`) the goal is reached if that average continues, or `None` if it\nnever is (or there is no average yet)."
+          },
+          "unconverted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Currencies with no exchange rate, whose accounts or transactions are left out of every\nfigure above rather than counted at parity."
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -8969,6 +9436,43 @@
           }
         }
       },
+      "SaveGoal": {
+        "type": "object",
+        "description": "Body of `POST /api/goals` and `PUT /api/goals/{id}`.",
+        "required": [
+          "name",
+          "target_minor",
+          "target_date",
+          "account_ids"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "target_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "target_date": {
+            "type": "string"
+          },
+          "return_bps": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "account_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "SaveGrant": {
         "type": "object",
         "required": [
@@ -10197,6 +10701,10 @@
     {
       "name": "reports",
       "description": "Aggregated report data"
+    },
+    {
+      "name": "goals",
+      "description": "Savings goals and how they are tracking"
     },
     {
       "name": "crons",

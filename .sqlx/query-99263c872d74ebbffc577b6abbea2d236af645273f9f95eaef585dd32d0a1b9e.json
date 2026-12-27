@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO goal_accounts (goal_id, account_id) VALUES (?1, ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "99263c872d74ebbffc577b6abbea2d236af645273f9f95eaef585dd32d0a1b9e"
+}

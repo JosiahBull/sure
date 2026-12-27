@@ -122,6 +122,11 @@ fn build_state(
         store.clone(),
         clock.clone(),
     ));
+    let goals = Arc::new(sure_app::goals::GoalService::new(
+        store.clone(),
+        reports.clone(),
+        clock.clone(),
+    ));
     let rules = Arc::new(RuleService::new(store.clone()));
     // The same `RuleService` the rules routes drive, handed to the two services that land new
     // transactions so a row is classified when it arrives rather than when someone next
@@ -172,6 +177,7 @@ fn build_state(
         brokerage,
         import,
         reports,
+        goals,
         rules,
         sync,
         stock_prices: store.clone(),
