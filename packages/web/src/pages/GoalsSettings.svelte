@@ -470,10 +470,6 @@
   .card-title {
     margin-bottom: 10px;
   }
-  /* The title row spaces itself; app.css's .card h2 margin would double it. */
-  .card-title h2 {
-    margin-bottom: 0;
-  }
   .seg {
     display: inline-flex;
     border: 1px solid var(--border-strong);
