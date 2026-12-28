@@ -53,7 +53,7 @@
       Nothing has been polled or imported for it yet.
     {/if}
     {#if stale && rateAgeDays != null}
-      <span class:muted={unconverted.length > 0}>
+      <span class={{ muted: unconverted.length > 0 }}>
         Converted at rates from {ratesAsOf} ({rateAgeDays} days old).
       </span>
     {/if}

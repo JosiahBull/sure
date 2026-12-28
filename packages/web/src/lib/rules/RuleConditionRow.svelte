@@ -92,7 +92,7 @@
     {:else if arity === "many"}
       <div class="tags">
         {#each condition.values as v (v)}
-          <span class="tag" class:bad={!isRepresentable(v)}>{v}<button type="button" class="x" onclick={() => removeVal(v)} aria-label="Remove">×</button></span>
+          <span class={["tag", { bad: !isRepresentable(v) }]}>{v}<button type="button" class="x" onclick={() => removeVal(v)} aria-label="Remove">×</button></span>
         {/each}
         <input
           class="input tag-input"

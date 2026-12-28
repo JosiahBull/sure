@@ -461,7 +461,7 @@
   // `position: fixed`, which would trap the overlay inside it — reparent to <body>.
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
-    return { destroy: () => node.remove() };
+    return () => node.remove();
   }
 </script>
 
@@ -469,7 +469,7 @@
 
 <div
   class="overlay"
-  use:portal
+  {@attach portal}
   role="presentation"
   onclick={(e) => {
     if (e.target === e.currentTarget) onclose();
@@ -538,11 +538,11 @@
           {/if}
 
           {#each lg.brokerage as g (g.key)}
-            {@const f = groupForms[g.key]}
-            {@const open = openRow === g.key}
+            {const f = $derived(groupForms[g.key])}
+            {const open = $derived(openRow === g.key)}
             <!-- The wallets are one real account, so one joint member makes the group joint. -->
-            {@const groupJoint = g.members.some((m) => m.joint)}
-            <div class="row-card" class:open>
+            {const groupJoint = $derived(g.members.some((m) => m.joint))}
+            <div class={["row-card", { open }]}>
               <button class="row-head" onclick={() => toggleRow(g.key)} aria-expanded={open}>
                 <span class="col" style="min-width:0;gap:3px;text-align:left">
                   <span class="row-title">
@@ -615,9 +615,9 @@
           {/each}
 
           {#each lg.singles as a (a.external_id)}
-            {@const f = linkForms[a.external_id]}
-            {@const open = openRow === a.external_id}
-            <div class="row-card" class:open>
+            {const f = $derived(linkForms[a.external_id])}
+            {const open = $derived(openRow === a.external_id)}
+            <div class={["row-card", { open }]}>
               <button class="row-head" onclick={() => toggleRow(a.external_id)} aria-expanded={open}>
                 <span class="col" style="min-width:0;gap:3px;text-align:left">
                   <span class="row-title">

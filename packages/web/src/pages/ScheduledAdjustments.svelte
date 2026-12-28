@@ -164,9 +164,9 @@
 
 <Sheet open={detailCron !== null} title={detailCron?.name ?? ""} onclose={() => (detail = null)}>
   {#if detailCron}
-    {@const c = detailCron}
+    {const c = $derived(detailCron)}
     <div class="sheet-summary">
-      <div class="big tabular" class:neg={c.kind === "depreciation"}>{rateOf(c)}</div>
+      <div class={["big tabular", { neg: c.kind === "depreciation" }]}>{rateOf(c)}</div>
       <div class="small muted">{kindLabel(c.kind)} · {accountName.get(c.account_id) ?? "—"}</div>
       <div class="small faint">Since {formatDate(c.start_date)} · {lastRun(c)}</div>
     </div>

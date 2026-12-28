@@ -192,7 +192,7 @@
       <h2>Net worth</h2>
       {#if latest}
         <span class="badge">
-          <span class="delta" class:pos={activeChange >= 0} class:neg={activeChange < 0}>
+          <span class={["delta", { pos: activeChange >= 0, neg: activeChange < 0 }]}>
             {activeChange >= 0 ? "▲" : "▼"}
             {formatMoney(Math.round(Math.abs(tChange.current)), currency)}
           </span>
@@ -201,7 +201,7 @@
       {/if}
     </div>
     {#if latest && activePoint}
-      <div class="stat" class:live={inspecting} style="margin-bottom:10px">
+      <div class={["stat", { live: inspecting }]} style="margin-bottom:10px">
         <div class="value tabular">{formatMoney(Math.round(tNet.current), currency)}</div>
         <div class="label">
           {#if inspecting}<span class="on">{formatDate(activePoint.as_of)}</span> · {/if}assets
@@ -235,7 +235,7 @@
       <div class="cash-summary">
         <span>Cash in <strong>{formatMoney(cashIn, currency)}</strong></span>
         <span>Cash out <strong>{formatMoney(cashOut, currency)}</strong></span>
-        <span class:pos={cashIn >= cashOut} class:neg={cashIn < cashOut}>
+        <span class={{ pos: cashIn >= cashOut, neg: cashIn < cashOut }}>
           {cashIn >= cashOut ? "Cash left over" : "Cash shortfall"}
           <strong>{formatMoney(Math.abs(cashIn - cashOut), currency)}</strong>
         </span>
@@ -250,7 +250,7 @@
               <td>{m.month}</td>
               <td>{formatMoney(m.inflow_minor, currency)}</td>
               <td>{formatMoney(m.outflow_minor, currency)}</td>
-              <td class:pos={m.inflow_minor >= m.outflow_minor} class:neg={m.inflow_minor < m.outflow_minor}>
+              <td class={{ pos: m.inflow_minor >= m.outflow_minor, neg: m.inflow_minor < m.outflow_minor }}>
                 {formatMoney(m.inflow_minor - m.outflow_minor, currency)}
               </td>
             </tr>

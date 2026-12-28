@@ -19,8 +19,7 @@
 <div class="tabs" role="tablist">
   {#each tabs as t (t.id)}
     <button
-      class="tab"
-      class:active={t.id === active}
+      class={["tab", { active: t.id === active }]}
       role="tab"
       aria-selected={t.id === active}
       onclick={() => onselect(t.id)}

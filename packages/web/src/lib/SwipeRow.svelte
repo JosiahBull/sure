@@ -97,8 +97,7 @@
 
 <div class="swipe" bind:this={rowEl}>
   <div
-    class="swipe-actions"
-    class:closed={!open && x === 0 && !dragging}
+    class={["swipe-actions", { closed: !open && x === 0 && !dragging }]}
     style:width="{Math.max(width, -x)}px"
     style:--grow={-x > width ? 4 : 1}
     inert={!open && x === 0}
@@ -106,8 +105,7 @@
     {@render actions()}
   </div>
   <div
-    class="swipe-content"
-    class:dragging
+    class={["swipe-content", { dragging }]}
     style:transform="translateX({x}px)"
     onpointerdown={down}
     onpointermove={move}

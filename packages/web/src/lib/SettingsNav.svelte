@@ -36,7 +36,7 @@
       <ul>
         {#each g.items as item}
           <li>
-            <a href={"#" + item.path} class="nav-item" class:active={activePath === item.path}>
+            <a href={"#" + item.path} class={["nav-item", { active: activePath === item.path }]}>
               {item.label}
             </a>
           </li>

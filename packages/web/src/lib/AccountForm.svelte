@@ -364,14 +364,14 @@
 </script>
 
 {#snippet metaField(f: MetaField)}
-  {@const required = isFieldRequired(f, kind, raw)}
-  {@const bad = invalid(f.key)}
+  {const required = $derived(isFieldRequired(f, kind, raw))}
+  {const bad = $derived(invalid(f.key))}
   <label class="field">
-    <span class="lbl" class:req={required}>{f.label}</span>
+    <span class={["lbl", { req: required }]}>{f.label}</span>
     {#if f.type === "textarea"}
       <textarea
         rows="4"
-        class:invalid={bad}
+        class={{ invalid: bad }}
         placeholder={f.placeholder ?? ""}
         aria-required={required || undefined}
         aria-invalid={bad || undefined}
@@ -379,8 +379,7 @@
       ></textarea>
     {:else if f.type === "select"}
       <select
-        class="select"
-        class:invalid={bad}
+        class={["select", { invalid: bad }]}
         aria-required={required || undefined}
         aria-invalid={bad || undefined}
         bind:value={raw[f.key]}
@@ -409,8 +408,7 @@
       </select>
     {:else if f.type === "date"}
       <input
-        class="input"
-        class:invalid={bad}
+        class={["input", { invalid: bad }]}
         type="date"
         aria-required={required || undefined}
         aria-invalid={bad || undefined}
@@ -423,8 +421,7 @@
         stay all-strings for buildMetadata, hence the explicit oninput.
       -->
       <input
-        class="input tabular"
-        class:invalid={bad}
+        class={["input tabular", { invalid: bad }]}
         type="number"
         step="1"
         min={f.min}
@@ -438,9 +435,7 @@
       />
     {:else}
       <input
-        class="input"
-        class:tabular={f.type === "money" || f.type === "percent"}
-        class:invalid={bad}
+        class={["input", { tabular: f.type === "money" || f.type === "percent", invalid: bad }]}
         inputmode={numericHint(f.type)}
         placeholder={f.placeholder ?? ""}
         aria-required={required || undefined}
@@ -455,12 +450,11 @@
 {/snippet}
 
 {#snippet institutionField()}
-  {@const required = requiresInstitution(kind)}
+  {const required = $derived(requiresInstitution(kind))}
   <label class="field">
-    <span class="lbl" class:req={required}>Institution</span>
+    <span class={["lbl", { req: required }]}>Institution</span>
     <input
-      class="input"
-      class:invalid={invalid(INSTITUTION)}
+      class={["input", { invalid: invalid(INSTITUTION) }]}
       placeholder="e.g. ANZ"
       aria-required={required || undefined}
       aria-invalid={invalid(INSTITUTION) || undefined}
@@ -481,8 +475,7 @@
     <label class="field">
       <span class="lbl req">Name</span>
       <input
-        class="input"
-        class:invalid={invalid(NAME)}
+        class={["input", { invalid: invalid(NAME) }]}
         aria-required="true"
         aria-invalid={invalid(NAME) || undefined}
         bind:this={nameEl}
@@ -519,8 +512,7 @@
       <label class="field">
         <span class="lbl req">{openingLabel}</span>
         <input
-          class="input tabular"
-          class:invalid={invalid(OPENING_AMOUNT)}
+          class={["input tabular", { invalid: invalid(OPENING_AMOUNT) }]}
           inputmode="decimal"
           placeholder="0.00"
           aria-required="true"
@@ -531,8 +523,7 @@
       <label class="field">
         <span class="lbl req">As of</span>
         <input
-          class="input"
-          class:invalid={invalid(OPENING_DATE)}
+          class={["input", { invalid: invalid(OPENING_DATE) }]}
           type="date"
           max={today}
           aria-required="true"

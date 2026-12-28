@@ -328,7 +328,7 @@
         {/each}
       </defs>
       {#each graph.links as l, i}
-        {@const cat = linkTargetNode(l)}
+        {const cat = $derived(linkTargetNode(l))}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <path
           class="link"
@@ -345,9 +345,9 @@
         />
       {/each}
       {#each graph.nodes as n}
-        {@const clickable = isClickable(n)}
-        {@const lp = labelPos(n)}
-        {@const showLabel = !hiddenLabels.has(n.id) || (!!hovered && nodeActive(n))}
+        {const clickable = $derived(isClickable(n))}
+        {const lp = $derived(labelPos(n))}
+        {const showLabel = $derived(!hiddenLabels.has(n.id) || (!!hovered && nodeActive(n)))}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
         <g
           class="node"
@@ -367,8 +367,7 @@
         >
           <path d={nodePath(n)} fill={nodeColor(n)} />
           <text
-            class="label"
-            class:hidden={!showLabel}
+            class={["label", { hidden: !showLabel }]}
             x={lp.x}
             y={lp.y}
             dy="-0.2em"
@@ -381,7 +380,7 @@
       {/each}
     </svg>
     {#if tip}
-      <div class="tip" class:flip={tip.flip} style="left:{tip.x}px; top:{tip.y}px">
+      <div class={["tip", { flip: tip.flip }]} style="left:{tip.x}px; top:{tip.y}px">
         <span class="tip-label">{tip.label}</span>
         <span class="tip-value tabular">{tip.value}</span>
       </div>
