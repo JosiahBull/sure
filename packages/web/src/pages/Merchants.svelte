@@ -195,7 +195,7 @@
 
 <Sheet open={editingMerchant !== null} title="Edit merchant" closeLabel="Cancel" onclose={() => (editing = null)}>
   {#if editingMerchant}
-    {@const m = editingMerchant}
+    {const m = $derived(editingMerchant)}
     {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
     {@render fields(ef)}
     <ul class="menu-list" style="margin-top:16px">

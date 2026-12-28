@@ -300,10 +300,10 @@
       <div class="card-title">
         <h2>What it takes</h2>
         <div class="seg" role="radiogroup" aria-label="Work out">
-          <button type="button" role="radio" aria-checked={solve === "monthly"} class:on={solve === "monthly"} onclick={() => (solve = "monthly")}
+          <button type="button" role="radio" aria-checked={solve === "monthly"} class={{ on: solve === "monthly" }} onclick={() => (solve = "monthly")}
             >Monthly amount</button
           >
-          <button type="button" role="radio" aria-checked={solve === "date"} class:on={solve === "date"} onclick={() => (solve = "date")}
+          <button type="button" role="radio" aria-checked={solve === "date"} class={{ on: solve === "date" }} onclick={() => (solve = "date")}
             >Date reached</button
           >
         </div>
@@ -364,7 +364,7 @@
               {thisMonth.toLocaleDateString("en-NZ", { month: "long" })}
             </div>
             {#if pace !== null}
-              <div class="small" class:pos={pace >= needed} class:neg={pace < needed}>
+              <div class={["small", { pos: pace >= needed, neg: pace < needed }]}>
                 {signedDollars(pace - needed)} a month vs your 6-month average of {dollars(pace)}
               </div>
             {/if}
@@ -402,7 +402,7 @@
             {/if}
             <path d={curve.path} class="curve" />
             {#if pace !== null && pace > 0}
-              {@const n = monthsToReach(opening, targetMinor, pace, bps)}
+              {const n = $derived(monthsToReach(opening, targetMinor, pace, bps))}
               {#if n !== null}
                 <circle cx={curve.x(pace)} cy={curve.y(n)} r="5" class="pace-dot" />
               {/if}
@@ -446,7 +446,7 @@
     </section>
 
     {#if form.id !== null}
-      {@const id = form.id}
+      {const id = $derived(form.id)}
       <ul class="menu-list">
         <li>
           <button type="button" class="danger" onclick={() => (confirmDelete = goals.find((g) => g.id === id) ?? null)}>Delete goal</button>

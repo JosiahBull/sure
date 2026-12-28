@@ -377,8 +377,8 @@
 <!-- A rule: everything you can do to it. -->
 <Sheet open={detailRule !== null} title={detailRule?.name ?? ""} onclose={() => (detail = null)}>
   {#if detailRule}
-    {@const r = detailRule}
-    {@const does = actionsOf(r)}
+    {const r = $derived(detailRule)}
+    {const does = $derived(actionsOf(r))}
     <ul class="menu-list">
       <li>
         <label class="menu-row">
@@ -527,7 +527,7 @@
 <!-- A run from the audit log: what it changed, and undoing it. -->
 <Sheet open={openRunRow !== null} title={openRunRow ? runLabel(openRunRow) : ""} onclose={() => (openRun = null)}>
   {#if openRunRow}
-    {@const run = openRunRow}
+    {const run = $derived(openRunRow)}
     <div class="sheet-summary">
       <div class="big tabular">{run.changed} changed</div>
       <div class="small muted">Matched {run.matched} · {formatDate(run.created_at)}</div>
@@ -540,14 +540,12 @@
       {:else}
         <div class="diff">
           {#each runDetails[run.id] as a (a.id)}
-            <div class="txn-change" class:reverted={a.reverted}>
+            <div class={["txn-change", { reverted: a.reverted }]}>
               <a class="txn-line" href={`#/transactions?tx=${a.transaction_id}`} title="View this transaction">
                 <span class="faint small" style="white-space:nowrap">{formatDate(a.posted_at)}</span>
                 <span class="txn-desc">{a.description || "—"}</span>
                 <span
-                  class="tabular small"
-                  class:pos={a.amount_minor >= 0}
-                  class:neg={a.amount_minor < 0}
+                  class={["tabular small", { pos: a.amount_minor >= 0, neg: a.amount_minor < 0 }]}
                   style="white-space:nowrap"
                 >{formatMoney(a.amount_minor, a.currency_code)}</span>
               </a>

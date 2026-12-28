@@ -214,7 +214,7 @@
 </div>
 
 {#snippet catRow(cat: Category, depth: number, inSheet: boolean)}
-  {@const n = nodeById.get(cat.id)?.children.length ?? 0}
+  {const n = $derived(nodeById.get(cat.id)?.children.length ?? 0)}
   <ListRow
     title={cat.icon ? `${cat.icon} ${cat.name}` : cat.name}
     subtitle={[inSheet ? "" : kindLabel(cat.kind), countLabel(n)].filter(Boolean).join(" · ") || undefined}
@@ -257,8 +257,8 @@
      sheet in this one's place), and what you can do to it. -->
 <Sheet open={viewing !== null} title={viewing?.cat.name ?? ""} onclose={() => (viewId = null)}>
   {#if viewing}
-    {@const { cat, depth } = viewing}
-    {@const children = nodeById.get(cat.id)?.children ?? []}
+    {const { cat, depth } = $derived(viewing)}
+    {const children = $derived(nodeById.get(cat.id)?.children ?? [])}
     <div class="sheet-summary">
       <span class="pill" style="--c:{colorOf(cat, depth)}">
         {#if cat.icon}<span>{cat.icon}</span>{/if}{cat.name}
@@ -268,7 +268,7 @@
       </div>
     </div>
     {#if cat.parent_id !== null && cat.parent_id !== undefined}
-      {@const parent = rowById.get(cat.parent_id)}
+      {const parent = $derived(rowById.get(cat.parent_id))}
       {#if parent}
         <ul class="menu-list">
           <li>

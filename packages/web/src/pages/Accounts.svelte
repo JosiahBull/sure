@@ -291,17 +291,17 @@
 {:else}
   <div class="grid" style="gap:14px">
     {#each CLASSES as cls}
-      {@const list = inClass(cls.key)}
+      {const list = $derived(inClass(cls.key))}
       {#if list.length}
         <section class="card">
           <h2>{cls.label}</h2>
           <div class="list-group">
             {#each list as a (a.account_id)}
-              {@const full = byId.get(a.account_id)}
-              {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
-              {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
-              {@const isPlaceholder =
-                full?.ownership.kind === "person" && placeholderIds.has(full.ownership.person_id)}
+              {const full = $derived(byId.get(a.account_id))}
+              {const remaining = $derived(remainingBorrowing(a.kind, full?.metadata, a.value_minor))}
+              {const paidOffPct = $derived(loanPaidOffPct(a.kind, full?.metadata, a.value_minor))}
+              {const isPlaceholder =
+                $derived(full?.ownership.kind === "person" && placeholderIds.has(full.ownership.person_id))}
               <ListRow
                 title={a.name}
                 value={formatMoney(a.value_minor, a.currency_code)}
@@ -348,13 +348,13 @@
   onclose={() => (detail = null)}
 >
   {#if detailRow}
-    {@const a = detailRow}
-    {@const full = byId.get(a.account_id)}
-    {@const remaining = remainingBorrowing(a.kind, full?.metadata, a.value_minor)}
-    {@const paidOffPct = loanPaidOffPct(a.kind, full?.metadata, a.value_minor)}
-    {@const label = panelLabel(a)}
+    {const a = $derived(detailRow)}
+    {const full = $derived(byId.get(a.account_id))}
+    {const remaining = $derived(remainingBorrowing(a.kind, full?.metadata, a.value_minor))}
+    {const paidOffPct = $derived(loanPaidOffPct(a.kind, full?.metadata, a.value_minor))}
+    {const label = $derived(panelLabel(a))}
     <div class="sheet-summary">
-      <div class="big tabular" class:neg={a.value_minor < 0}>{formatMoney(a.value_minor, a.currency_code)}</div>
+      <div class={["big tabular", { neg: a.value_minor < 0 }]}>{formatMoney(a.value_minor, a.currency_code)}</div>
       <div class="small muted">{subtitle(a)}</div>
       {#if paidOffPct !== null || remaining !== null}
         <div class="small faint tabular">
@@ -432,7 +432,7 @@
   onclose={() => (expanded = null)}
 >
   {#if expandedRow}
-    {@const a = expandedRow}
+    {const a = $derived(expandedRow)}
     <div class="sheet-main">
       {#if a.kind === "brokerage"}
         <BrokeragePanel accountId={a.account_id} onchange={load} />

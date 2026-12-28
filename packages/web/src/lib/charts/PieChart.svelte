@@ -69,9 +69,7 @@
         <!-- Mouse/touch enhancement; the parent's legend provides the keyboard-accessible path. -->
         <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
         <circle
-          class="seg"
-          class:dim={active != null && active !== s.i}
-          class:interactive={!!onselect}
+          class={["seg", { dim: active != null && active !== s.i, interactive: !!onselect }]}
           cx={c}
           cy={c}
           {r}

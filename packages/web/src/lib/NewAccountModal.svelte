@@ -105,7 +105,7 @@
   // which would trap the overlay inside it — reparent to <body> so it covers the viewport.
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
-    return { destroy: () => node.remove() };
+    return () => node.remove();
   }
 
   // Focus the dialog itself (not a row) so the arrow keys work immediately without painting a
@@ -116,7 +116,7 @@
 </script>
 
 {#snippet filledIcon(kind: Kind, size: number)}
-  {@const style = kindStyle(kind)}
+  {const style = $derived(kindStyle(kind))}
   <span class="filled" style="--c:{style.color};--s:{size}px">
     <Icon name={style.icon} size={Math.round(size * 0.56)} />
   </span>
@@ -126,7 +126,7 @@
 
 <div
   class="overlay"
-  use:portal
+  {@attach portal}
   role="presentation"
   onclick={(e) => {
     if (e.target === e.currentTarget) onclose();

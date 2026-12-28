@@ -253,8 +253,8 @@
     {:else}
       <div class="list-group">
         {#each providers as p (p.id)}
-          {@const k = kindOf.get(p.kind)}
-          {@const state = health(p)}
+          {const k = $derived(kindOf.get(p.kind))}
+          {const state = $derived(health(p))}
           <!-- `.conn` and the health class are what the suite finds a connection by. -->
           <div class="conn {state.tone}">
             <ListRow
@@ -318,9 +318,9 @@
 <!-- A connection: its state in full, and everything you can do to it. -->
 <Sheet open={detailProvider !== null} title={detailProvider?.name ?? ""} onclose={() => (detail = null)}>
   {#if detailProvider}
-    {@const p = detailProvider}
-    {@const k = kindOf.get(p.kind)}
-    {@const state = health(p)}
+    {const p = $derived(detailProvider)}
+    {const k = $derived(kindOf.get(p.kind))}
+    {const state = $derived(health(p))}
     <div class="sheet-summary">
       {@render providerAvatar(p.kind)}
       <div class="big state {state.tone}">{state.label}</div>
@@ -330,7 +330,7 @@
       <!-- The server's own words. For a disconnection they are the only place the fix is spelled
            out; for a failing sync they are the upstream's message, which is what makes "sync
            failing" diagnosable instead of just alarming. -->
-      <p class="small detail" class:bad={state.tone === "bad"}>{state.detail}</p>
+      <p class={["small detail", { bad: state.tone === "bad" }]}>{state.detail}</p>
     {/if}
     <ul class="menu-list">
       <li>

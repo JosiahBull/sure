@@ -63,7 +63,7 @@
 </script>
 
 {#snippet cell()}
-  <div class="lr" class:muted style:--indent={indent}>
+  <div class={["lr", { muted }]} style:--indent={indent}>
     <button
       type="button"
       class="lr-tap"
@@ -75,7 +75,7 @@
       <span class="lr-text">
         <span class="lr-l1">
           <span class="lr-title">{title}</span>
-          {#if value}<span class="lr-value tabular {tone ?? ''}" class:neg={negative}>{value}</span>{/if}
+          {#if value}<span class={[["lr-value tabular ", tone ?? ""].join(""), { neg: negative }]}>{value}</span>{/if}
         </span>
         {#if subtitle || flag}
           <span class="lr-l2">

@@ -15,12 +15,12 @@
   const addGroup = () => (group.children = [...group.children, newGroup(group.combinator === "and" ? "or" : "and")]);
 </script>
 
-<div class="grp" class:or={group.combinator === "or"} class:nested={depth > 0}>
+<div class={["grp", { or: group.combinator === "or", nested: depth > 0 }]}>
   <div class="grp-head">
     <span class="lead">Match</span>
     <div class="seg" role="group" aria-label="Combine conditions">
-      <button type="button" class="seg-btn" class:on={group.combinator === "and"} onclick={() => (group.combinator = "and")}>All</button>
-      <button type="button" class="seg-btn" class:on={group.combinator === "or"} onclick={() => (group.combinator = "or")}>Any</button>
+      <button type="button" class={["seg-btn", { on: group.combinator === "and" }]} onclick={() => (group.combinator = "and")}>All</button>
+      <button type="button" class={["seg-btn", { on: group.combinator === "or" }]} onclick={() => (group.combinator = "or")}>Any</button>
     </div>
     <span class="lead">of&nbsp;these</span>
     <div class="spacer"></div>

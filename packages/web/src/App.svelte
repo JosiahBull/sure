@@ -187,7 +187,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="shell" class:panel-collapsed={!panelOpen} class:drawer-mode={!docked}>
+<div class={["shell", { "panel-collapsed": !panelOpen, "drawer-mode": !docked }]}>
   <!-- One element, two layouts: a vertical icon rail down the left on a wide screen, a fixed
        bottom tab bar on a phone. Same links, same active state — the phone form just stops the
        80px rail eating a fifth of a 402px screen, and puts the targets where a thumb is. -->
@@ -200,8 +200,7 @@
         <li>
           <a
             href={"#" + n.path}
-            class="rail-item"
-            class:active={railActivePath === n.path}
+            class={["rail-item", { active: railActivePath === n.path }]}
             title={n.label}
             aria-current={railActivePath === n.path ? "page" : undefined}
           >
@@ -258,7 +257,7 @@
           <nav class="breadcrumb row" style="gap:6px" aria-label="Breadcrumb">
             <a href="#/" class="crumb-link crumb-home">Home</a>
             {#each crumbs as c, i}
-              <span class="crumb-sep" class:crumb-sep-first={i === 0}><Icon name="chevron-right" size={13} /></span>
+              <span class={["crumb-sep", { "crumb-sep-first": i === 0 }]}><Icon name="chevron-right" size={13} /></span>
               {#if i === crumbs.length - 1}
                 <span class="crumb-current">{c}</span>
               {:else}

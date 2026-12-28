@@ -142,8 +142,7 @@
         {#each SWATCHES as c}
           <button
             type="button"
-            class="swatch"
-            class:selected={f.color === c}
+            class={["swatch", { selected: f.color === c }]}
             style="background:{c}"
             aria-label="Use colour {c}"
             aria-pressed={f.color === c}
@@ -202,7 +201,7 @@
 
 <Sheet open={editingPerson !== null} title="Edit person" closeLabel="Cancel" onclose={() => (editing = null)}>
   {#if editingPerson}
-    {@const p = editingPerson}
+    {const p = $derived(editingPerson)}
     {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
     {@render fields(ef)}
     <ul class="menu-list" style="margin-top:16px">

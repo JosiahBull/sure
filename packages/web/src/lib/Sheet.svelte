@@ -40,7 +40,7 @@
   // one is laid out against that rather than against the screen.
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
-    return { destroy: () => node.remove() };
+    return () => node.remove();
   }
 
   $effect(() => {
@@ -109,11 +109,10 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div class="sheet-root" use:portal>
+  <div class="sheet-root" {@attach portal}>
     <button type="button" class="sheet-scrim" aria-label="Close {title}" tabindex="-1" onclick={scrimClick}></button>
     <div
-      class="sheet"
-      class:dragging
+      class={["sheet", { dragging }]}
       role="dialog"
       aria-modal="true"
       aria-label={title}

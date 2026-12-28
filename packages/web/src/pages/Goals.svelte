@@ -124,8 +124,7 @@
       {#each goals as g (g.id)}
         <button
           type="button"
-          class="chip"
-          class:active={g.id === selected}
+          class={["chip", { active: g.id === selected }]}
           role="tab"
           aria-selected={g.id === selected}
           onclick={() => (selected = g.id)}>{g.name}</button
@@ -143,7 +142,7 @@
       <div class="trio">
         <div class="stat">
           <div class="label">Left over</div>
-          <div class="value tabular" class:neg={current.left_over_minor < 0}>{dollars(current.left_over_minor, ccy)}</div>
+          <div class={["value tabular", { neg: current.left_over_minor < 0 }]}>{dollars(current.left_over_minor, ccy)}</div>
         </div>
         <div class="stat">
           <div class="label">Needed</div>
@@ -167,7 +166,7 @@
         <h2>Left over vs needed</h2>
         <div class="row" style="gap:6px">
           {#each RANGES as r}
-            <button type="button" class="chip" class:active={months === r.months} onclick={() => (months = r.months)}>{r.label}</button>
+            <button type="button" class={["chip", { active: months === r.months }]} onclick={() => (months = r.months)}>{r.label}</button>
           {/each}
         </div>
       </div>
@@ -175,16 +174,16 @@
         {#if chart}
           <svg {width} height={H} role="img" aria-label="Cash left over each month against what was needed">
             {#each chart.ticks as t}
-              <line x1={PAD.l} x2={width - PAD.r} y1={chart.y(t)} y2={chart.y(t)} class="grid-line" class:zero={t === 0} />
+              <line x1={PAD.l} x2={width - PAD.r} y1={chart.y(t)} y2={chart.y(t)} class={["grid-line", { zero: t === 0 }]} />
               <text x={PAD.l - 8} y={chart.y(t) + 4} text-anchor="end" class="axis">{shortMoney(t)}</text>
             {/each}
             {#each chart.ms as m, i}
-              {@const x = PAD.l + i * chart.bw}
-              {@const w = Math.max(2, chart.bw * 0.64)}
-              {@const bx = x + (chart.bw - w) / 2}
-              {@const ok = m.left_over_minor >= m.needed_minor}
-              {@const top = chart.y(Math.max(0, m.left_over_minor))}
-              {@const bottom = chart.y(Math.min(0, m.left_over_minor))}
+              {const x = $derived(PAD.l + i * chart.bw)}
+              {const w = $derived(Math.max(2, chart.bw * 0.64))}
+              {const bx = $derived(x + (chart.bw - w) / 2)}
+              {const ok = $derived(m.left_over_minor >= m.needed_minor)}
+              {const top = $derived(chart.y(Math.max(0, m.left_over_minor)))}
+              {const bottom = $derived(chart.y(Math.min(0, m.left_over_minor)))}
               <g
                 role="presentation"
                 onpointerenter={() => (hover = i)}
@@ -197,17 +196,14 @@
                   width={w}
                   height={Math.max(1, bottom - top)}
                   rx="3"
-                  class="bar"
-                  class:ok
-                  class:live={!m.complete}
-                  class:dim={hover !== null && hover !== i}
+                  class={["bar", { ok, live: !m.complete, dim: hover !== null && hover !== i }]}
                 />
                 {#if !m.complete && !ok}
                   <rect x={bx} y={chart.y(m.needed_minor)} width={w} height={Math.max(0, top - chart.y(m.needed_minor))} rx="3" class="gap" />
                 {/if}
                 <line x1={x + 2} x2={x + chart.bw - 2} y1={chart.y(m.needed_minor)} y2={chart.y(m.needed_minor)} class="needed" />
                 {#if i % chart.labelEvery === 0 || i === chart.ms.length - 1}
-                  {@const d = monthOf(m.month)}
+                  {const d = $derived(monthOf(m.month))}
                   <text x={x + chart.bw / 2} y={H - 6} text-anchor="middle" class="axis"
                     >{d.getMonth() === 0 || i === 0 ? monthLabel(d) : monthLabel(d, false)}</text
                   >
@@ -222,7 +218,7 @@
           <span><strong>{monthLabel(monthOf(hovered.month))}{hovered.complete ? "" : " so far"}</strong></span>
           <span>Left over <strong class="tabular">{dollars(hovered.left_over_minor, ccy)}</strong></span>
           <span>Needed <strong class="tabular">{dollars(hovered.needed_minor, ccy)}</strong></span>
-          <span class:pos={hovered.left_over_minor >= hovered.needed_minor} class:neg={hovered.left_over_minor < hovered.needed_minor}>
+          <span class={{ pos: hovered.left_over_minor >= hovered.needed_minor, neg: hovered.left_over_minor < hovered.needed_minor }}>
             <strong class="tabular">{signedDollars(hovered.left_over_minor - hovered.needed_minor, ccy)}</strong>
           </span>
         {:else}
@@ -242,7 +238,7 @@
       </div>
       <div class="stat">
         <div class="label">Total +/−</div>
-        <div class="value tabular" class:pos={periodDelta >= 0} class:neg={periodDelta < 0}>{signedDollars(periodDelta, ccy)}</div>
+        <div class={["value tabular", { pos: periodDelta >= 0, neg: periodDelta < 0 }]}>{signedDollars(periodDelta, ccy)}</div>
         <div class="small faint">left over minus needed</div>
       </div>
       <div class="stat progress">
@@ -253,7 +249,7 @@
           {dollars(progress.saved_minor, ccy)} of {dollars(progress.goal.target_minor, ccy)} by {monthLabel(target)}
         </div>
         {#if projected && slip !== null}
-          <div class="small" class:pos={slip <= 0} class:neg={slip > 0}>
+          <div class={["small", { pos: slip <= 0, neg: slip > 0 }]}>
             At your 6-month pace: {monthLabel(projected)}{slip > 0
               ? `, ${duration(slip)} late`
               : slip < 0

@@ -81,8 +81,7 @@
     {#each TABS as t}
       <button
         type="button"
-        class="seg-btn"
-        class:active={activeTab === t.key}
+        class={["seg-btn", { active: activeTab === t.key }]}
         onclick={() => (activeTab = t.key)}
       >
         {t.label}
@@ -117,9 +116,7 @@
               <span class="tabular">{formatMoney(g.totalMinor, currency)}</span>
               {#if g.changePct !== null}
                 <span
-                  class="tabular change"
-                  class:pos={g.changeMinor > 0}
-                  class:neg={g.changeMinor < 0}
+                  class={["tabular change", { pos: g.changeMinor > 0, neg: g.changeMinor < 0 }]}
                 >{g.changePct.toFixed(1)}%</span>
               {/if}
             </span>

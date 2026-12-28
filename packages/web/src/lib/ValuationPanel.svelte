@@ -190,7 +190,7 @@
   </div>
 
   {#each rows as v, i (v.id)}
-    <div class="row spread line" class:editing={editingId === v.id}>
+    <div class={["row spread line", { editing: editingId === v.id }]}>
       <div class="line-main">
         <span class="tabular">{formatMoney(v.value_minor, v.currency_code ?? currency)}</span>
         <span class="badge">{SOURCE_LABEL[v.source]}</span>

@@ -938,7 +938,7 @@
   }
 </script>
 
-<div class="tx-page" class:compact bind:this={pageEl}>
+<div class={["tx-page", { compact }]} bind:this={pageEl}>
 <!-- On a phone the shell's bar already names the page, and a second "Transactions" with its own
      row of buttons under it was 130px of screen spent before the first transaction. Still in the
      document, for a screen reader's heading list. -->
@@ -1107,7 +1107,7 @@
 {#if compact && !selecting}
   <!-- Search, Filter and New float at the bottom, over the tab bar's edge: the thumb's end of the
        screen, where the controls used most are reachable one-handed. -->
-  <div class="dock" class:searching={searchingOnPhone}>
+  <div class={["dock", { searching: searchingOnPhone }]}>
     <div class="search-box grow">
       <Icon name="search" size={18} />
       <input
@@ -1129,8 +1129,7 @@
     {#if !searchingOnPhone}
     <button
       type="button"
-      class="tb-btn"
-      class:on={filterCount > 0}
+      class={["tb-btn", { on: filterCount > 0 }]}
       aria-label="Filter"
       title={filterCount > 0 ? `${filterCount} active` : "Filter"}
       onclick={() => (showFilterSheet = true)}
@@ -1281,11 +1280,11 @@
       {@render sortHeader("amount", "Amount", "th-amt")}
     </div>
     {/if}
-    <div class="tx-list" class:grouped>
+    <div class={["tx-list", { grouped }]}>
       {#if grouped}
         {#each renderGroups as g (g.dateKey)}
-          {@const day = dayTotals.get(g.dateKey)}
-          {@const txRows = g.rows.flatMap((r) => (r.kind === "tx" ? [r.tx] : []))}
+          {const day = $derived(dayTotals.get(g.dateKey))}
+          {const txRows = $derived(g.rows.flatMap((r) => (r.kind === "tx" ? [r.tx] : [])))}
           <div class="day-group">
             <div class="day-head">
               <div class="day-head-left">
@@ -1313,7 +1312,7 @@
               <!-- A day's net is a sum of movements. A level is not one, so a day that holds
                    only a valuation states no total rather than claiming $0.00. -->
               {#if day}
-                <span class="day-total tabular" class:pos={day.net >= 0}>
+                <span class={["day-total tabular", { pos: day.net >= 0 }]}>
                   {formatMoney(day.net, statCurrency)}
                 </span>
               {/if}
@@ -1345,8 +1344,7 @@
     {#snippet sortHeader(key: SortKey, label: string, cls: string)}
       <button
         type="button"
-        class="col-label sort-btn {cls}"
-        class:active={sortKey === key}
+        class={[["col-label sort-btn ", cls].join(""), { active: sortKey === key }]}
         aria-label={`${label} — ${sortLabel(key)}. Click to sort by ${label}.`}
         onclick={() => setSort(key)}
       >
@@ -1359,8 +1357,8 @@
          +/- delta, so it reads as `= $X` where a transaction reads `+$40.00`, and it carries no
          checkbox because it can never be part of a bulk edit. -->
     {#snippet valuationRow(v: Val)}
-      {@const label =
-        accountClass.get(v.account_id) === "liability" ? "Balance set" : "Value set"}
+      {const label =
+        $derived(accountClass.get(v.account_id) === "liability" ? "Balance set" : "Value set")}
       <div class="tx-row val-row">
         <div class="tx-name-cell">
           <span class="tx-check" aria-hidden="true"></span>
@@ -1391,22 +1389,20 @@
       {#if compact}
         {@render compactRow(t)}
       {:else}
-      {@const title = t.description || txName(t) || "—"}
-      {@const merchant = merchantName.get(t.merchant_id ?? -1) ?? t.merchant ?? ""}
-      {@const cat = t.category_id != null ? catById.get(t.category_id) : null}
-      {@const cc = cat
+      {const title = $derived(t.description || txName(t) || "—")}
+      {const merchant = $derived(merchantName.get(t.merchant_id ?? -1) ?? t.merchant ?? "")}
+      {const cat = $derived(t.category_id != null ? catById.get(t.category_id) : null)}
+      {const cc = $derived(cat
         ? (cat.color ??
           categoryColor({
             rootId: rootIdOf(categories, cat.id),
             depth: depthOf(categories, cat.id),
             dark: resolvedTheme() === "dark",
           }))
-        : categoryColor({ rootId: null, depth: 0, dark: resolvedTheme() === "dark" })}
+        : categoryColor({ rootId: null, depth: 0, dark: resolvedTheme() === "dark" }))}
       <div
         id={`tx-${t.id}`}
-        class="tx-row"
-        class:highlight={t.id === highlightId}
-        class:selected={selected.has(t.id)}
+        class={["tx-row", { highlight: t.id === highlightId, selected: selected.has(t.id) }]}
       >
         <div class="tx-name-cell">
           <label class="tx-check">
@@ -1424,15 +1420,14 @@
               {#if t.exclude_from_cashflow}<span class="badge">Exclude From Cashflow</span>{/if}
               {#if t.linked_transaction_id}<span class="badge">⇄ transfer</span>{/if}
               {#if people.list.length > 0}
-                {@const owner = ownerOf(t)}
+                {const owner = $derived(ownerOf(t))}
                 {#if owner}
-                  {@const c = ownershipColor(owner.ownership)}
+                  {const c = $derived(ownershipColor(owner.ownership))}
                   <!-- Faint when it simply follows the account, solid when this transaction
                        was attributed by hand — so an override is visible at a glance. The
                        real <select> sits transparently on top, same as the category pill. -->
                   <span
-                    class="owner-chip"
-                    class:inherited={owner.inherited}
+                    class={["owner-chip", { inherited: owner.inherited }]}
                     style={c ? `--owner:${c}` : undefined}
                     title={owner.inherited
                       ? "Follows the account's owner — click to attribute this one differently"
@@ -1480,7 +1475,7 @@
             </select>
           </div>
         </div>
-        <span class="amt-cell tabular" class:pos={t.amount_minor >= 0}>
+        <span class={["amt-cell tabular", { pos: t.amount_minor >= 0 }]}>
           {formatMoney(t.amount_minor, currencyOf.get(t.account_id) ?? t.currency_code)}
         </span>
       </div>
@@ -1493,18 +1488,18 @@
          and each one was a <select> carrying every category, a thousand times over.
          Swiping left reveals Edit and Delete; a long swipe is Delete. -->
     {#snippet compactRow(t: Tx)}
-      {@const title = t.description || txName(t) || "—"}
-      {@const merchant = merchantName.get(t.merchant_id ?? -1) ?? t.merchant ?? ""}
-      {@const cat = t.category_id != null ? catById.get(t.category_id) : null}
-      {@const cc = cat
+      {const title = $derived(t.description || txName(t) || "—")}
+      {const merchant = $derived(merchantName.get(t.merchant_id ?? -1) ?? t.merchant ?? "")}
+      {const cat = $derived(t.category_id != null ? catById.get(t.category_id) : null)}
+      {const cc = $derived(cat
         ? (cat.color ??
           categoryColor({
             rootId: rootIdOf(categories, cat.id),
             depth: depthOf(categories, cat.id),
             dark: resolvedTheme() === "dark",
           }))
-        : categoryColor({ rootId: null, depth: 0, dark: resolvedTheme() === "dark" })}
-      {@const money = formatMoney(t.amount_minor, currencyOf.get(t.account_id) ?? t.currency_code)}
+        : categoryColor({ rootId: null, depth: 0, dark: resolvedTheme() === "dark" }))}
+      {const money = $derived(formatMoney(t.amount_minor, currencyOf.get(t.account_id) ?? t.currency_code))}
       <SwipeRow
         open={openSwipe === t.id && !selecting}
         onopen={() => (openSwipe = t.id)}
@@ -1519,9 +1514,7 @@
         {/snippet}
         <div
           id={`tx-${t.id}`}
-          class="tx-row"
-          class:highlight={t.id === highlightId}
-          class:selected={selected.has(t.id)}
+          class={["tx-row", { highlight: t.id === highlightId, selected: selected.has(t.id) }]}
         >
           {#if selecting}
             <label class="tx-check">
@@ -1541,7 +1534,7 @@
           >
             <span class="tx-l1">
               <span class="ell tx-name">{title}</span>
-              <span class="amt-cell tabular" class:pos={t.amount_minor >= 0}>{money}</span>
+              <span class={["amt-cell tabular", { pos: t.amount_minor >= 0 }]}>{money}</span>
             </span>
             <span class="tx-l2">
               <span class="cat-pill" style="--c:{cc}"><span class="ell">{cat?.name ?? "Uncategorised"}</span></span>
@@ -1684,8 +1677,7 @@
       {#each SORT_OPTIONS as o (o.key)}
         <button
           type="button"
-          class="seg-btn"
-          class:active={sortKey === o.key}
+          class={["seg-btn", { active: sortKey === o.key }]}
           aria-label={`${o.label} — ${sortLabel(o.key)}. Tap to sort by ${o.label}.`}
           onclick={() => setSort(o.key)}
         >
@@ -1722,13 +1714,13 @@
 
   <Sheet bind:open={detailOpen} title="Transaction" onclose={() => (detailId = null)}>
     {#if detailTx}
-      {@const t = detailTx}
-      {@const title = t.description || txName(t) || "—"}
-      {@const merchant = merchantName.get(t.merchant_id ?? -1) ?? t.merchant ?? ""}
-      {@const cat = t.category_id != null ? catById.get(t.category_id) : null}
-      {@const owner = people.list.length > 0 ? ownerOf(t) : null}
+      {const t = $derived(detailTx)}
+      {const title = $derived(t.description || txName(t) || "—")}
+      {const merchant = $derived(merchantName.get(t.merchant_id ?? -1) ?? t.merchant ?? "")}
+      {const cat = $derived(t.category_id != null ? catById.get(t.category_id) : null)}
+      {const owner = $derived(people.list.length > 0 ? ownerOf(t) : null)}
       <div class="d-hero">
-        <div class="d-amt tabular" class:pos={t.amount_minor >= 0}>
+        <div class={["d-amt tabular", { pos: t.amount_minor >= 0 }]}>
           {formatMoney(t.amount_minor, currencyOf.get(t.account_id) ?? t.currency_code)}
         </div>
         <div class="d-title">{title}</div>

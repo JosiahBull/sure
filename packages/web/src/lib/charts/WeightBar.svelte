@@ -45,9 +45,7 @@
            keyboard target are the same element and the tooltip is reachable without a mouse. -->
       <button
         type="button"
-        class="seg"
-        class:dim={hovered !== null && hovered !== i}
-        class:clickable={!!s.action}
+        class={["seg", { dim: hovered !== null && hovered !== i, clickable: !!s.action }]}
         style="width:{s.weightPct}%;background:{s.color}"
         aria-label="{s.label}, {s.weightPct.toFixed(1)}%{s.value ? `, ${s.value}` : ''}{s.action
           ? `. ${s.action}`
@@ -63,7 +61,7 @@
     {/each}
   </div>
   {#if active}
-    <div class="tip" class:flip={tipX > (bar?.clientWidth ?? 0) / 2} style="left:{tipX}px">
+    <div class={["tip", { flip: tipX > (bar?.clientWidth ?? 0) / 2 }]} style="left:{tipX}px">
       <span class="tip-label">
         <span class="tip-dot" style="background:{active.color}"></span>
         {active.label}
@@ -72,7 +70,7 @@
         {active.weightPct.toFixed(1)}%{active.value ? ` · ${active.value}` : ""}
       </span>
       {#if active.change}
-        <span class="tip-change tabular" class:pos={active.change.positive} class:neg={!active.change.positive}>
+        <span class={["tip-change tabular", { pos: active.change.positive, neg: !active.change.positive }]}>
           {active.change.text}
         </span>
       {/if}

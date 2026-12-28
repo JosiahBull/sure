@@ -385,7 +385,7 @@
   };
 </script>
 
-<div class="import" class:framed={preview || done}>
+<div class={["import", { framed: preview || done }]}>
   {#if error}
     <div class="error-banner" style="margin-bottom:10px">{error}</div>
     <!-- A file the sniff couldn't place is the one error worth offering a next step for: the
@@ -407,8 +407,8 @@
   {#each undoWarnings as w}<div class="warn-banner">{w}</div>{/each}
 
   {#if done}
-    {@const imported = done.items.reduce((n, x) => n + x.imported, 0)}
-    {@const into = done.items.filter((x) => x.imported > 0).length}
+    {const imported = $derived(done.items.reduce((n, x) => n + x.imported, 0))}
+    {const into = $derived(done.items.filter((x) => x.imported > 0).length)}
     <div class="ok-banner">
       {#if imported}
         Imported {count(imported, "transaction")}{into > 1 ? ` into ${into} accounts` : ""}.
@@ -454,13 +454,13 @@
 
     <ul class="items">
       {#each preview.items as x}
-        {@const ccy = currencyOf(chosen[x.source_account])}
-        {@const target = chosen[x.source_account]}
-        {@const held = x.blocked && typeof target === "number"}
+        {const ccy = $derived(currencyOf(chosen[x.source_account]))}
+        {const target = $derived(chosen[x.source_account])}
+        {const held = $derived(x.blocked && typeof target === "number")}
         <li class="item">
           <div class="item-head">
             <span class="item-title">{x.label ?? x.source_account}</span>
-            <span class="item-count tabular" class:faint={busy === "refresh"}>
+            <span class={["item-count tabular", { faint: busy === "refresh" }]}>
               {count(rowsFor(x), "row")}
             </span>
           </div>
@@ -502,7 +502,7 @@
           {/if}
 
           {#if x.reconciliation && !held && target !== "skip"}
-            {@const r = x.reconciliation}
+            {const r = $derived(x.reconciliation)}
             <div class="small faint tabular">
               <!-- A mismatch is not restated here: the server's warning below names both figures
                    and says what to check. -->
@@ -526,7 +526,7 @@
                422 that took the whole upload with it: no list, no picker, and the only advice
                ("sync it, then import again") pointing at another screen. -->
           {#if held && x.blocked}
-            {@const block = x.blocked}
+            {const block = $derived(x.blocked)}
             <div class="blocked">
               <div class="small"><strong>Held up.</strong> {block.message}</div>
               <div class="row wrap" style="gap:6px;align-items:center;margin-top:6px">
@@ -612,8 +612,7 @@
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="drop"
-      class:dragging
+      class={["drop", { dragging }]}
       ondragover={(e) => {
         e.preventDefault();
         dragging = true;
@@ -679,7 +678,7 @@
   onclose={() => (selected = null)}
 >
   {#if selected}
-    {@const h = selected}
+    {const h = $derived(selected)}
     <ul class="menu-list">
       <li>
         <div class="menu-row"><span>Account</span><span class="menu-detail">{nameOf(h.account_id)}</span></div>
@@ -739,7 +738,7 @@
   {/if}
   {#snippet footer()}
     {#if selected}
-      {@const h = selected}
+      {const h = $derived(selected)}
       <button
         type="button"
         class="btn btn-danger btn-block"

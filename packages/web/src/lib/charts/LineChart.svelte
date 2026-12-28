@@ -172,7 +172,7 @@
       {/if}
     </svg>
     {#if tip && hover !== null && points[hover]}
-      <div class="tooltip" class:below={tip.below} style="left:{tip.left}px;top:{tip.top}px">
+      <div class={["tooltip", { below: tip.below }]} style="left:{tip.left}px;top:{tip.top}px">
         <div class="tt-val tabular">{formatMoney(points[hover].y, currency)}</div>
         <div class="tt-date">{formatDate(points[hover].x)}</div>
       </div>
