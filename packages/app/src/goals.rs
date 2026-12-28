@@ -226,9 +226,16 @@ impl GoalService {
             let mean = (pace.iter().sum::<i64>() as f64 / pace.len() as f64).round() as i64;
             mean
         });
+        // From the balance this month opened with, as `needed_minor` is: starting from today's
+        // balance would count the part of this month already saved, then this month again.
+        let opening_this_month = months
+            .last()
+            .map_or(saved_minor, |m| m.opening_balance_minor);
         let projected_month = average_left_over_minor
-            .and_then(|avg| months_to_reach(saved_minor, goal.target_minor, avg, goal.return_bps))
-            .map(|n| add_months(today, n).format("%Y-%m").to_string());
+            .and_then(|avg| {
+                months_to_reach(opening_this_month, goal.target_minor, avg, goal.return_bps)
+            })
+            .map(|n| add_months(this_month, n).format("%Y-%m").to_string());
 
         let unconverted: BTreeSet<String> = series
             .unconverted
@@ -303,6 +310,7 @@ mod tests {
                 tx(SAVINGS, "2026-05-15", 1_000_00),
                 tx(SAVINGS, "2026-06-15", 2_000_00),
                 tx(SAVINGS, "2026-07-15", 500_00),
+                tx(SAVINGS, "2026-08-02", 800_00),
             ])
         }
         async fn valuations(&self, _from: Option<NaiveDate>) -> AppResult<Vec<LedgerValuation>> {
@@ -442,7 +450,7 @@ mod tests {
         let p = service(0).progress(7, 3).await.unwrap();
 
         // Only the savings account counts; the everyday account's $5,000 is not saved.
-        assert_eq!(p.saved_minor, 13_500_00);
+        assert_eq!(p.saved_minor, 14_300_00);
         assert_eq!((p.days_elapsed, p.days_in_month), (4, 31));
 
         let rows: Vec<_> = p
@@ -476,7 +484,9 @@ mod tests {
         let p = service(0).progress(7, 3).await.unwrap();
         // ($2,000 + $500 + $1,800) / 3, leaving out August's partial month.
         assert_eq!(p.average_left_over_minor, Some(1_433_33));
-        // $6,500 still to find at $1,433.33 a month is five months from August.
+        // $6,500 still to find from August's opening $13,500, at $1,433.33 a month, is five
+        // months from the start of August. Today's $14,300 would make it four, counting August's
+        // first $800 twice: once in the balance and again as a month of saving.
         assert_eq!(p.projected_month.as_deref(), Some("2027-01"));
     }
 
