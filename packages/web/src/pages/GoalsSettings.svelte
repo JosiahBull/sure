@@ -157,7 +157,7 @@
 
   // ---- the savings-vs-date curve -------------------------------------------------
   let width = $state(600);
-  const H = 220;
+  const H = 170;
   const PAD = { l: 44, r: 12, t: 12, b: 26 };
   const curve = $derived.by(() => {
     if (!form) return null;
@@ -295,14 +295,7 @@
   </div>
   {#if error}<div class="error-banner" style="margin-bottom:12px">{error}</div>{/if}
 
-  <div class="grid" style="gap:16px">
-    <section class="card">
-      <label class="field">
-        Name
-        <input class="input" bind:value={form.name} placeholder="e.g. $2M by 40" maxlength="100" />
-      </label>
-    </section>
-
+  <div class="grid">
     <section class="card">
       <div class="card-title">
         <h2>What it takes</h2>
@@ -317,6 +310,10 @@
       </div>
       <div class="levers">
         <div class="sliders">
+          <div class="lever name">
+            <label for="g-name">Name</label>
+            <input id="g-name" class="input" bind:value={form.name} placeholder="e.g. $2M by 40" maxlength="100" />
+          </div>
           <div class="lever">
             <label for="g-target">Target</label>
             <input id="g-target-range" type="range" min="10000" max="5000000" step="10000" bind:value={form.target} aria-label="Target amount" />
@@ -416,7 +413,7 @@
           </svg>
         {/if}
       </div>
-      <p class="small faint" style="margin-top:6px">
+      <p class="small faint" style="margin-top:4px">
         Higher is sooner. The line is when each monthly saving reaches the target{#if pace !== null}; the
           amber dot is your 6-month average{/if}.
       </p>
@@ -429,6 +426,7 @@
       </div>
       {#each grouped as g (g.c)}
         <div class="group-label">{CLASS_LABEL[g.c]}</div>
+        <div class="accts">
         {#each g.rows as a (a.account_id)}
           <label class="acct">
             <input
@@ -439,6 +437,7 @@
             <span>{a.name}</span>
           </label>
         {/each}
+        </div>
       {/each}
       {#if form.accountIds.length === 0}<div class="small neg" style="margin-top:8px">Choose at least one account.</div>{/if}
       {#each form.accountIds.filter((id) => !nameOf(id)) as id}
@@ -468,6 +467,13 @@
 />
 
 <style>
+  .card-title {
+    margin-bottom: 10px;
+  }
+  /* The title row spaces itself; app.css's .card h2 margin would double it. */
+  .card-title h2 {
+    margin-bottom: 0;
+  }
   .seg {
     display: inline-flex;
     border: 1px solid var(--border-strong);
@@ -491,7 +497,7 @@
   .levers {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 20px;
+    gap: 16px;
     align-items: center;
   }
   @container main (max-width: 640px) {
@@ -501,20 +507,29 @@
   }
   .lever {
     display: grid;
-    grid-template-columns: 130px minmax(0, 1fr) 150px;
-    gap: 12px;
+    grid-template-columns: 116px minmax(0, 1fr) 140px;
+    gap: 10px;
     align-items: center;
-    padding: 9px 0;
+    padding: 5px 0;
     border-bottom: 1px solid var(--border);
   }
   .lever:last-child {
     border-bottom: 0;
   }
+  .lever.name input {
+    grid-column: 2 / -1;
+  }
   @container main (max-width: 520px) {
     .lever {
       grid-template-columns: minmax(0, 1fr) 140px;
     }
+    .lever {
+      row-gap: 4px;
+    }
     .lever label {
+      grid-column: 1 / -1;
+    }
+    .lever.name input {
       grid-column: 1 / -1;
     }
   }
@@ -530,7 +545,7 @@
     opacity: 0.45;
   }
   .num {
-    padding: 6px 10px;
+    padding: 5px 10px;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
@@ -551,7 +566,7 @@
     color: var(--text-faint);
   }
   .big {
-    font-size: 34px;
+    font-size: 28px;
     font-weight: 700;
     letter-spacing: -0.02em;
   }
@@ -594,19 +609,30 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-faint);
-    margin: 12px 0 4px;
+    margin: 10px 0 2px;
   }
   .group-label:first-of-type {
     margin-top: 0;
   }
+  .accts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    column-gap: 16px;
+  }
   .acct {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 7px 0;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 0;
     border-bottom: 1px solid var(--border);
     font-size: 14px;
     cursor: pointer;
+  }
+  .acct span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .acct input {
     accent-color: var(--accent);

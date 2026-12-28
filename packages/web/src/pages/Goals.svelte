@@ -68,7 +68,7 @@
 
   // ---- chart ----
   let width = $state(600);
-  const H = 240;
+  const H = 200;
   const PAD = { l: 52, r: 8, t: 10, b: 24 };
   const chart = $derived.by(() => {
     const ms = progress?.months ?? [];
@@ -142,11 +142,11 @@
       </div>
       <div class="trio">
         <div class="stat">
-          <div class="label">Left over so far</div>
+          <div class="label">Left over</div>
           <div class="value tabular" class:neg={current.left_over_minor < 0}>{dollars(current.left_over_minor, ccy)}</div>
         </div>
         <div class="stat">
-          <div class="label">Needed this month</div>
+          <div class="label">Needed</div>
           <div class="value tabular">{dollars(current.needed_minor, ccy)}</div>
         </div>
         <div class="stat">
@@ -155,7 +155,7 @@
             <div class="value tabular neg">{dollars(toGo, ccy)}</div>
             <div class="small faint">or {dollars(toGo / daysLeft, ccy)} a day less spending</div>
           {:else}
-            <div class="label">Ahead this month</div>
+            <div class="label">Ahead</div>
             <div class="value tabular pos">{dollars(-toGo, ccy)}</div>
           {/if}
         </div>
@@ -234,22 +234,22 @@
       <FxNotice unconverted={progress.unconverted} currency={progress.currency} />
     </section>
 
-    <div class="trio-cards">
-      <section class="card stat">
+    <section class="card summary">
+      <div class="stat">
         <div class="label">Months on target</div>
         <div class="value tabular">{hits} of {complete.length}</div>
         <div class="small faint">complete months shown</div>
-      </section>
-      <section class="card stat">
+      </div>
+      <div class="stat">
         <div class="label">Total +/−</div>
         <div class="value tabular" class:pos={periodDelta >= 0} class:neg={periodDelta < 0}>{signedDollars(periodDelta, ccy)}</div>
         <div class="small faint">left over minus needed</div>
-      </section>
-      <section class="card stat">
+      </div>
+      <div class="stat progress">
         <div class="label">{progress.goal.name}</div>
         <div class="value tabular">{Math.floor(pct)}%</div>
         <div class="bar-track" aria-hidden="true"><i style="width:{pct}%"></i></div>
-        <div class="small faint" style="margin-top:6px">
+        <div class="small faint">
           {dollars(progress.saved_minor, ccy)} of {dollars(progress.goal.target_minor, ccy)} by {monthLabel(target)}
         </div>
         {#if projected && slip !== null}
@@ -263,8 +263,8 @@
         {:else if progress.average_left_over_minor !== null && progress.average_left_over_minor !== undefined}
           <div class="small neg">Not reached at your 6-month pace</div>
         {/if}
-      </section>
-    </div>
+      </div>
+    </section>
   </div>
 {/if}
 
@@ -273,8 +273,21 @@
 {/if}
 
 <style>
-  .goals {
-    gap: 16px;
+  .goals .card-title {
+    margin-bottom: 10px;
+  }
+  /* The title row spaces itself; app.css's .card h2 margin would double it. */
+  .goals .card-title h2 {
+    margin-bottom: 0;
+  }
+  .goals .stat {
+    gap: 2px;
+  }
+  .goals .stat .label {
+    font-size: 11px;
+  }
+  .goals .stat .value {
+    font-size: 22px;
   }
   .goals[aria-busy="true"] > * {
     opacity: 0.6;
@@ -286,20 +299,36 @@
     gap: 10px;
     max-width: 560px;
   }
-  .trio {
+  .trio,
+  .summary {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
+    gap: 12px 16px;
   }
-  .trio-cards {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
+  .summary > .stat + .stat {
+    border-left: 1px solid var(--border);
+    padding-left: 16px;
   }
   @container main (max-width: 620px) {
-    .trio,
-    .trio-cards {
-      grid-template-columns: 1fr;
+    .goals .stat .value {
+      font-size: 19px;
+    }
+    .goals .stat .label {
+      font-size: 10px;
+    }
+    .trio {
+      gap: 10px;
+    }
+    /* Two short figures side by side, and the goal's progress, which has a sentence to say, under them. */
+    .summary {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .summary > .stat.progress {
+      grid-column: 1 / -1;
+      border-left: 0;
+      padding-left: 0;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
     }
   }
   .chart {
@@ -374,8 +403,8 @@
   }
   .bar-track {
     position: relative;
-    height: 8px;
-    margin-top: 8px;
+    height: 6px;
+    margin: 4px 0 2px;
     border-radius: 99px;
     background: var(--bg-elev);
     overflow: hidden;

@@ -38,7 +38,7 @@ test("a goal made in settings is tracked on the Goals page", async ({ page }) =>
   await page.locator('.rail a[href="#/goals"]').click();
   await expect(page).toHaveURL(/#\/goals$/);
   await expect(page.getByRole("heading", { name: /so far$/ })).toBeVisible();
-  await expect(page.getByText("Needed this month")).toBeVisible();
+  await expect(page.locator(".stat .label").getByText("Needed", { exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: /left over each month/ })).toBeVisible();
 
   const goals: { id: number; name: string }[] = await (await page.request.get("/api/goals")).json();
