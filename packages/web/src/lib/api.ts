@@ -25,12 +25,16 @@ function tracked<F extends (...args: never[]) => Promise<unknown>>(
 }
 
 /**
- * POSTs that only read — a rule preview carries an expression too large for a query string.
- * Treating it as a write would forget the kept figures and refetch the balances on every
- * debounced keystroke in the rule builder. Typed against the API's paths, so renaming the route
+ * POSTs that only read — a rule preview carries an expression too large for a query string,
+ * and a goal preview carries a whole unsaved goal. Treating either as a write would forget the
+ * kept figures and refetch the balances on every debounced keystroke in the rule builder, or
+ * every account ticked in the goal editor. Typed against the API's paths, so renaming the route
  * fails the build here rather than leaving a stale entry nobody notices.
  */
-const READ_ONLY_POSTS: ReadonlySet<keyof paths> = new Set<keyof paths>(["/api/rules/preview"]);
+const READ_ONLY_POSTS: ReadonlySet<keyof paths> = new Set<keyof paths>([
+  "/api/rules/preview",
+  "/api/goals/preview",
+]);
 
 api.POST = tracked(api.POST, READ_ONLY_POSTS);
 api.PUT = tracked(api.PUT);

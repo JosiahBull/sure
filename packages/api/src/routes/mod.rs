@@ -9,6 +9,7 @@ pub mod categories;
 pub mod crons;
 pub mod currencies;
 pub mod equity;
+pub mod goals;
 pub mod health;
 pub mod import;
 pub mod merchants;
@@ -36,6 +37,7 @@ pub fn router(limits: &Limits) -> Router<AppState> {
         .merge(categories::router())
         .merge(merchants::router())
         .merge(people::router())
+        .merge(goals::router())
         .merge(accounts::router())
         .merge(transactions::router())
         .merge(valuations::router())

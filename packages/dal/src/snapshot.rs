@@ -39,6 +39,12 @@ pub struct Snapshot {
     pub dividends: Vec<DividendRow>,
     #[serde(default)]
     pub dividend_withholdings: Vec<DividendWithholdingRow>,
+    /// Savings goals and the accounts each counts. Defaulted like the brokerage tables, so a
+    /// snapshot taken before goals existed imports with none.
+    #[serde(default)]
+    pub goals: Vec<GoalRow>,
+    #[serde(default)]
+    pub goal_accounts: Vec<GoalAccountRow>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -316,6 +322,24 @@ pub struct DividendWithholdingRow {
     pub currency_code: String,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GoalRow {
+    pub id: i64,
+    pub name: String,
+    pub target_minor: i64,
+    pub target_date: String,
+    pub return_bps: i64,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GoalAccountRow {
+    pub goal_id: i64,
+    pub account_id: i64,
+}
+
 /// Serialising the snapshot cannot fail on the data (every field is a plain scalar), so an
 /// error here is a bug or a full disk on the way out to a `Vec`, not bad user input.
 fn ser_failed(e: serde_json::Error) -> AppError {
@@ -487,6 +511,18 @@ pub async fn export_bytes(db: &Db) -> AppResult<Vec<u8>> {
                   currency_code
              FROM dividend_withholdings ORDER BY id"#
     );
+    table!(
+        "goals",
+        GoalRow,
+        r#"SELECT id AS "id!", name, target_minor, target_date, return_bps, sort_order,
+                  created_at, updated_at
+             FROM goals ORDER BY id"#
+    );
+    table!(
+        "goal_accounts",
+        GoalAccountRow,
+        r#"SELECT goal_id, account_id FROM goal_accounts ORDER BY goal_id, account_id"#
+    );
 
     map.end().map_err(ser_failed)?;
     Ok(out)
@@ -647,6 +683,20 @@ pub async fn export(db: &Db) -> AppResult<Snapshot> {
         )
         .fetch_all(db)
         .await?,
+        goals: sqlx::query_as!(
+            GoalRow,
+            r#"SELECT id AS "id!", name, target_minor, target_date, return_bps, sort_order,
+                      created_at, updated_at
+                 FROM goals ORDER BY id"#
+        )
+        .fetch_all(db)
+        .await?,
+        goal_accounts: sqlx::query_as!(
+            GoalAccountRow,
+            r#"SELECT goal_id, account_id FROM goal_accounts ORDER BY goal_id, account_id"#
+        )
+        .fetch_all(db)
+        .await?,
     })
 }
 
@@ -670,6 +720,8 @@ pub async fn import(db: &Db, snap: Snapshot) -> AppResult<Value> {
         }};
     }
     wipe!(
+        "DELETE FROM goal_accounts",
+        "DELETE FROM goals",
         "DELETE FROM rule_applications",
         "DELETE FROM rule_runs",
         "DELETE FROM cron_runs",
@@ -1051,6 +1103,33 @@ pub async fn import(db: &Db, snap: Snapshot) -> AppResult<Value> {
         .execute(&mut *txn)
         .await?;
     }
+    for g in &snap.goals {
+        sqlx::query!(
+            "INSERT INTO goals
+                (id, name, target_minor, target_date, return_bps, sort_order, created_at,
+                 updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            g.id,
+            g.name,
+            g.target_minor,
+            g.target_date,
+            g.return_bps,
+            g.sort_order,
+            g.created_at,
+            g.updated_at
+        )
+        .execute(&mut *txn)
+        .await?;
+    }
+    for l in &snap.goal_accounts {
+        sqlx::query!(
+            "INSERT INTO goal_accounts (goal_id, account_id) VALUES (?1,?2)",
+            l.goal_id,
+            l.account_id
+        )
+        .execute(&mut *txn)
+        .await?;
+    }
     for r in &snap.exchange_rates {
         sqlx::query!(
             "INSERT INTO exchange_rates (base_code, quote_code, as_of, rate) VALUES (?1,?2,?3,?4)",
@@ -1083,6 +1162,7 @@ pub async fn import(db: &Db, snap: Snapshot) -> AppResult<Value> {
             "holdings": snap.holdings.len(),
             "dividends": snap.dividends.len(),
             "dividend_withholdings": snap.dividend_withholdings.len(),
+            "goals": snap.goals.len(),
         }
     }))
 }

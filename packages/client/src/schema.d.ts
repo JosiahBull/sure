@@ -2493,6 +2493,307 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List every savings goal. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Add a goal. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaveGoal"];
+                };
+            };
+            responses: {
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"];
+                    };
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/goals/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How an unsaved goal would be tracking — the goal editor's live figures. Nothing is stored;
+         *     the body is validated as a save would be. The goal in the answer has id `0`.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description Complete months of history before the current one (1 to 120, default 12). */
+                    months?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaveGoal"];
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoalProgress"];
+                    };
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+                /** @description every compute slot is busy; retry after `Retry-After` */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/goals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch one goal. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"];
+                    };
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        /** Change a goal, replacing its accounts with the ones given. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaveGoal"];
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"];
+                    };
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete a goal. Its accounts are untouched. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/goals/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How a goal is tracking: saved so far, and each month's cash left over against what it
+         *     needed.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Complete months of history before the current one (1 to 120, default 12). */
+                    months?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoalProgress"];
+                    };
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+                /** @description every compute slot is busy; retry after `Retry-After` */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -5763,6 +6064,94 @@ export interface components {
             url?: string | null;
             notes?: string | null;
         };
+        /** @description A savings goal. */
+        Goal: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Amount to reach, in minor units of the base currency.
+             */
+            target_minor: number;
+            /**
+             * @description When it should be reached (ISO-8601). Only the month matters: the goal is due at the
+             *     start of that month, so a March target needs the money by the end of February.
+             */
+            target_date: string;
+            /**
+             * Format: int64
+             * @description Expected annual growth on the saved balance, in basis points (`500` = 5%). Zero for a
+             *     goal held in cash.
+             */
+            return_bps: number;
+            /** @description The accounts whose balances count as saved toward it. */
+            account_ids: number[];
+            /** Format: int64 */
+            sort_order: number;
+            created_at: string;
+            updated_at: string;
+        };
+        /** @description One month of a goal's history. */
+        GoalMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description Saved balance at the start of the month — what "needed" was worked out from.
+             */
+            opening_balance_minor: number;
+            /**
+             * Format: int64
+             * @description Household cash in minus cash out over the month (so far, for the current one).
+             */
+            left_over_minor: number;
+            /**
+             * Format: int64
+             * @description What had to be left over this month to stay on course for the target.
+             */
+            needed_minor: number;
+            /** @description False for the current month, which is still filling in. */
+            complete: boolean;
+        };
+        /** @description `GET /api/goals/{id}/progress`. */
+        GoalProgress: {
+            goal: components["schemas"]["Goal"];
+            /** @description Currency every figure here is in (the base currency). */
+            currency: string;
+            /** @description The date the figures describe (today). */
+            as_of: string;
+            /**
+             * Format: int64
+             * @description Saved balance across the goal's accounts today.
+             */
+            saved_minor: number;
+            /**
+             * Format: int32
+             * @description Calendar days of the current month elapsed, including today.
+             */
+            days_elapsed: number;
+            /** Format: int32 */
+            days_in_month: number;
+            /** @description Oldest first; the last entry is the current month. */
+            months: components["schemas"]["GoalMonth"][];
+            /**
+             * Format: int64
+             * @description Mean left over across the last [`PACE_MONTHS`] complete months (fewer if the ledger is
+             *     younger), or `None` when there are none.
+             */
+            average_left_over_minor?: number | null;
+            /**
+             * @description The month (`YYYY-MM`) the goal is reached if that average continues, or `None` if it
+             *     never is (or there is no average yet).
+             */
+            projected_month?: string | null;
+            /**
+             * @description Currencies with no exchange rate, whose accounts or transactions are left out of every
+             *     figure above rather than counted at parity.
+             */
+            unconverted: string[];
+        };
         Health: {
             /** @description Always `"ok"` when the service is up. */
             status: string;
@@ -6832,6 +7221,18 @@ export interface components {
             /** Format: int64 */
             price_minor?: number;
             note?: string | null;
+        };
+        /** @description Body of `POST /api/goals` and `PUT /api/goals/{id}`. */
+        SaveGoal: {
+            name: string;
+            /** Format: int64 */
+            target_minor: number;
+            target_date: string;
+            /** Format: int64 */
+            return_bps?: number;
+            account_ids: number[];
+            /** Format: int64 */
+            sort_order?: number;
         };
         SaveGrant: {
             company: string;

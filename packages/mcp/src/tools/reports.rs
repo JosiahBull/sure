@@ -244,6 +244,7 @@ impl SureMcp {
             interval,
             currency: params.currency,
             attributed_to: parse_attribution(params.attributed_to.as_deref())?,
+            accounts: None,
         };
 
         let series = self.state.reports.net_worth(&query).await.map_err(to_mcp)?;

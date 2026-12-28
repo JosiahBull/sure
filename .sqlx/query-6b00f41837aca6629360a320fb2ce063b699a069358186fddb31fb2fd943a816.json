@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE goals SET name=?2, target_minor=?3, target_date=?4, return_bps=?5, sort_order=?6,\n            updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')\n         WHERE id=?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "6b00f41837aca6629360a320fb2ce063b699a069358186fddb31fb2fd943a816"
+}

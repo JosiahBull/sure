@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM goals",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "b7cc7f39f90f4e9a48bd783d4aa15c586c6f4da83a55dcb803f3a99b71f47d87"
+}

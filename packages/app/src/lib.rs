@@ -6,6 +6,7 @@
 pub mod brokerage;
 pub mod detect;
 pub mod fx;
+pub mod goals;
 pub mod import;
 pub mod ports;
 pub mod reports;

@@ -9,6 +9,8 @@
   import AccountPanel from "./lib/AccountPanel.svelte";
   import SettingsNav from "./lib/SettingsNav.svelte";
   import Dashboard from "./pages/Dashboard.svelte";
+  import Goals from "./pages/Goals.svelte";
+  import GoalsSettings from "./pages/GoalsSettings.svelte";
   import Transactions from "./pages/Transactions.svelte";
   import Accounts from "./pages/Accounts.svelte";
   import Import from "./pages/Import.svelte";
@@ -27,6 +29,7 @@
   const NAV = [
     { path: "/", label: "Dashboard", icon: "pie-chart" as const },
     { path: "/transactions", label: "Transactions", icon: "credit-card" as const },
+    { path: "/goals", label: "Goals", icon: "target" as const },
     { path: "/settings/accounts", label: "Settings", icon: "settings" as const },
   ];
 
@@ -40,6 +43,7 @@
     "/settings/accounts": "Accounts",
     "/settings/import": "Import",
     "/settings/household": "Household",
+    "/settings/goals": "Goals",
     "/settings/providers": "Bank sync",
     "/settings/preferences": "Preferences",
     "/settings/appearance": "Appearance",
@@ -57,6 +61,10 @@
     switch (activePath) {
       case "/transactions":
         return Transactions;
+      case "/goals":
+        return Goals;
+      case "/settings/goals":
+        return GoalsSettings;
       case "/settings/accounts":
         return Accounts;
       case "/settings/import":
