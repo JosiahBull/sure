@@ -272,10 +272,6 @@
   .goals .card-title {
     margin-bottom: 10px;
   }
-  /* The title row spaces itself; app.css's .card h2 margin would double it. */
-  .goals .card-title h2 {
-    margin-bottom: 0;
-  }
   .goals .stat {
     gap: 2px;
   }

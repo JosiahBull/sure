@@ -284,6 +284,11 @@ button {
   justify-content: space-between;
   margin-bottom: 14px;
 }
+/* The row spaces itself. The heading's own margin from `.card h2` would add to that, and,
+   being centred with it, lift the heading above whatever sits beside it. */
+.card-title h2 {
+  margin-bottom: 0;
+}
 .stat {
   display: flex;
   flex-direction: column;
